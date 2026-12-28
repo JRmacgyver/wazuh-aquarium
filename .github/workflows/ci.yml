@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   # Only Linux: the screensaver and its menu are not tested on Windows and macOS.
   check:
@@ -17,19 +20,3 @@ jobs:
       - run: cargo build --locked
       - run: cargo test --locked
       - run: python3 -I server/test_feed.py
-
-  # The download. Built on the oldest supported Ubuntu so that it also runs on newer
-  # distributions; started by hand ("Run workflow") when a release is being prepared.
-  linux-package:
-    name: Linux package
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: ./tools/package_linux.sh dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wazuh-aquarium-linux
-          path: dist/*.tar.gz
-          if-no-files-found: error
