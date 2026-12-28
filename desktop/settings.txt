@@ -1,0 +1,11 @@
+# Wazuh Aquarium: starting settings for everybody on this computer.
+# Each person's own changes (the O key, or "Aquarium settings" in the menu) go to
+# ~/.config/wazuh-aquarium/settings.txt and win over these.
+
+# The servers that run the data feed, one line each: ADDRESS:PORT. Put yours here.
+#feed=192.168.1.10:8787
+#feed=192.168.1.11:8787
+
+# Start after this many minutes without mouse or keyboard; screen off after so many more.
+idle=10
+off_after=120

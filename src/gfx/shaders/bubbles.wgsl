@@ -56,7 +56,7 @@ fn jellyfish(in: BOut) -> vec4<f32> {
     let v = (y + 0.32) / height;
     let rose = vec3<f32>(1.15, 0.21, 0.78);
     let ice = vec3<f32>(0.32, 1.24, 1.62);
-    let light = 0.70 + 0.10 * in.par.x;
+    let light = 0.70 + 0.10 * max(in.par.x, 0.0);
     let aa = max(fwidth(u), 0.009);
     var col = vec3<f32>(0.0);
     var alpha = 0.0;
@@ -102,7 +102,9 @@ fn jellyfish(in: BOut) -> vec4<f32> {
     let opacity = mask * (0.54 + 0.22 * fill + 0.20 * (1.0 - nz));
     col = col * (1.0 - opacity) + tissue * opacity + 0.12 * ice * exp(-abs(edge) * 9.0);
     alpha = opacity + alpha * (1.0 - opacity);
-    return vec4<f32>(col * light, alpha);
+    // The drifting ones of the deep sea carry their faintness in the type (2 + x).
+    let faint = select(1.0, in.par.w - 2.0, in.par.w > 2.01);
+    return vec4<f32>(col * light, alpha) * faint;
 }
 
 @fragment

@@ -83,6 +83,22 @@ fn deform(p0: vec3<f32>, n0: vec3<f32>, part: f32, flex: f32, aux: vec3<f32>, sw
         }
     }
 
+    // Visiting figures: legs kick in turn, arms and hair sway slowly.
+    if (part > 7.5) {
+        let side = select(-1.0, 1.0, aux.z >= 0.0);
+        var a = 0.0;
+        if (part < 8.5) {
+            a = 0.3 * effort * sin(phase - flex * 1.3) * side;
+        } else {
+            a = 0.1 * flex * sin(pect * 0.45 - flex * 1.4 + side * 0.8);
+        }
+        let c = cos(a);
+        let sn = sin(a);
+        let rel = p - aux;
+        p = aux + vec3<f32>(c * rel.x - sn * rel.y, sn * rel.x + c * rel.y, rel.z);
+        n = vec3<f32>(c * n.x - sn * n.y, sn * n.x + c * n.y, n.z);
+    }
+
     let s = 0.5 - p.x;
     if (mode < 0.5) {
         // Yanal dalga: genlik baştan kuyruğa büyür.
@@ -191,10 +207,15 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let duv1 = dpdx(in.uv);
     let duv2 = dpdy(in.uv);
 
-    var n = normalize(in.nrm);
     let v = normalize(G.cam_pos.xyz - in.wpos);
+    // Where opposite faces meet (a tail tip) the interpolated normal can vanish.
+    let nl = length(in.nrm);
+    var n = v;
+    if (nl > 1e-3) {
+        n = in.nrm / nl;
+    }
     let l = -G.sun_dir.xyz;
-    let is_eye = in.part > 6.5;
+    let is_eye = in.part > 6.5 && in.part < 7.5;
     let is_fin = in.part > 0.5 && !is_eye;
     let is_median = in.part > 0.5 && in.part < 3.5;
     // Yüzgeçler ince zarlardır: hangi yüzüne bakılıyorsa normal o yana döner.
@@ -204,6 +225,9 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
 
     // İnce doku: deri hiçbir yerde tam düzgün değildir.
     var albedo = tex.rgb * in.tint.rgb * (0.93 + 0.14 * micro.r);
+    // Offline: the colours fade to grey.
+    let grey = clamp(-in.tint.w, 0.0, 1.0);
+    albedo = mix(albedo, vec3<f32>(0.62, 0.68, 0.74) * (dot(albedo, vec3<f32>(0.3, 0.59, 0.11)) * 0.7 + 0.04), grey * 0.94);
     var cover = 1.0;
     var see = 0.0;
     var silver = det.b * S.mat.x;
@@ -267,9 +291,20 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
 
     var col = diffuse * (1.0 - silver * 0.55) + spec + refl;
 
-    // Fareyle üzerine gelinen balığın çevresi ışıldar.
-    col = col + (vec3<f32>(0.45, 0.85, 1.0) * pow(1.0 - ndv, 3.0) * 0.75 + vec3<f32>(0.018, 0.045, 0.06)) * in.tint.w;
+    // Fareyle üzerine gelinen balığın çevresi ışıldar. Alerts use the same rim in red or amber
+    // (see World::look for the meaning of tint.w).
+    var rim = vec3<f32>(0.45, 0.85, 1.0);
+    var lit = max(in.tint.w, 0.0);
+    if (lit > 3.5) {
+        rim = vec3<f32>(1.0, 0.5, 0.08);
+        lit = (lit - 4.0) * 1.5;
+    } else if (lit > 1.5) {
+        rim = vec3<f32>(1.0, 0.08, 0.05);
+        lit = (lit - 2.0) * 1.9;
+    }
+    col = col + (rim * pow(1.0 - ndv, 2.4) * 0.8 + rim * 0.06) * lit;
 
+    col = clamp(col, vec3<f32>(0.0), vec3<f32>(40.0));
     col = apply_fog(col, in.wpos);
     col = mix(col, water_radiance(-v), see);
     return vec4<f32>(col, cover);

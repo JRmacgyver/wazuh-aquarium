@@ -78,6 +78,29 @@ fn session() -> Option<&'static Session> {
     SESSION.get_or_init(open).as_ref()
 }
 
+/// How long nobody has touched the keyboard or mouse. `None` without an X11 screen.
+pub fn idle() -> Option<std::time::Duration> {
+    use x11rb::protocol::screensaver::ConnectionExt as _;
+    let s = session()?;
+    let info = s.conn.screensaver_query_info(s.root).ok()?.reply().ok()?;
+    Some(std::time::Duration::from_millis(info.ms_since_user_input as u64))
+}
+
+/// Where the pointer is on the whole desktop. Unlike a position inside a window this does not change
+/// when the window moves or grows under a resting mouse.
+pub fn pointer_on_desktop() -> Option<(f64, f64)> {
+    let s = session()?;
+    let p = s.conn.query_pointer(s.root).ok()?.reply().ok()?;
+    Some((p.root_x as f64, p.root_y as f64))
+}
+
+/// Does the window in use fill the whole screen (a game, a film)?
+pub fn fullscreen_active() -> bool {
+    let Some(s) = session() else { return false };
+    let Some(win) = s.values(s.root, s.atoms._NET_ACTIVE_WINDOW).first().copied().filter(|w| *w != 0) else { return false };
+    s.values(win, s.atoms._NET_WM_STATE).contains(&s.atoms._NET_WM_STATE_FULLSCREEN)
+}
+
 /// Bir X11 ekranına (ya da XWayland'e) bağlanılabiliyor mu?
 pub fn available() -> bool {
     session().is_some()

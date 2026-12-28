@@ -96,13 +96,13 @@ fn theta_for_height(b: &BodySpec, u: f32, y: f32) -> f32 {
 // --- Kurucu -----------------------------------------------------------------------
 
 #[derive(Default)]
-struct Builder {
-    verts: Vec<FishVertex>,
-    idx: Vec<u32>,
+pub(super) struct Builder {
+    pub(super) verts: Vec<FishVertex>,
+    pub(super) idx: Vec<u32>,
 }
 
 impl Builder {
-    fn push(&mut self, pos: Vec3, nrm: Vec3, uv: [f32; 2], part: f32, flex: f32, aux: [f32; 3]) -> u32 {
+    pub(super) fn push(&mut self, pos: Vec3, nrm: Vec3, uv: [f32; 2], part: f32, flex: f32, aux: [f32; 3]) -> u32 {
         self.verts.push(FishVertex { pos: pos.to_array(), nrm: nrm.to_array(), uv, part, flex, aux });
         (self.verts.len() - 1) as u32
     }
@@ -112,7 +112,7 @@ impl Builder {
     }
 
     /// Üçgeni, yüzey normali `want` yönüne bakacak sırayla ekler.
-    fn tri_facing(&mut self, a: u32, b: u32, c: u32, want: Vec3) {
+    pub(super) fn tri_facing(&mut self, a: u32, b: u32, c: u32, want: Vec3) {
         let p = |i: u32| Vec3::from_array(self.verts[i as usize].pos);
         let n = (p(b) - p(a)).cross(p(c) - p(a));
         if n.dot(want) >= 0.0 {
@@ -159,6 +159,9 @@ impl Builder {
 // --- Üretim -------------------------------------------------------------------
 
 pub fn generate(sp: &Species) -> FishMesh {
+    if super::critters::is_critter(sp.id) {
+        return super::critters::generate(sp);
+    }
     if sp.id == SpeciesId::Manta {
         return manta(sp);
     }
@@ -178,7 +181,7 @@ pub fn generate(sp: &Species) -> FishMesh {
     finish(b, eye_uv)
 }
 
-fn finish(b: Builder, eye_uv: [f32; 4]) -> FishMesh {
+pub(super) fn finish(b: Builder, eye_uv: [f32; 4]) -> FishMesh {
     let radius = b
         .verts
         .iter()
@@ -350,7 +353,7 @@ fn eye_cap(out: &mut Builder, bs: &BodySpec, e: EyeSpec, theta: f32, side: f32) 
 
 /// Küre takkesi biçiminde göz: aux.xy göz diskindeki konum (görünen kenarda 1),
 /// gölgelendirici iris ve göz bebeğini bundan çizer.
-fn eye_sphere(out: &mut Builder, center: Vec3, axis: Vec3, r: f32, phi_max_deg: f32, sin_vis: f32) {
+pub(super) fn eye_sphere(out: &mut Builder, center: Vec3, axis: Vec3, r: f32, phi_max_deg: f32, sin_vis: f32) {
     let mut t1 = Vec3::X - axis * axis.dot(Vec3::X);
     if t1.length_squared() < 1e-6 {
         t1 = Vec3::Y - axis * axis.dot(Vec3::Y);

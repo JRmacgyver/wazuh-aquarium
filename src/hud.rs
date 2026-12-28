@@ -4,6 +4,7 @@ use crate::fish::species::SpeciesId;
 use crate::flags::FlagAtlas;
 use crate::gfx::ui::{rgba, Color, Painter};
 use crate::scene::Camera;
+use crate::sys::wazuh::Role;
 use crate::sim::{Fish, State, World};
 use crate::lang::{self, country_name, Lang, Msg};
 use crate::sys::{Category, Snapshot};
@@ -30,8 +31,6 @@ pub enum ToastKind {
     Joined,
     /// Program kapandı.
     Left,
-    /// Program büyüyüp balinaya dönüştü.
-    Grew,
 }
 
 const TOAST_LIFE: f32 = 5.5;
@@ -131,12 +130,12 @@ pub struct View<'a> {
     pub keys: bool,
 }
 
-const WHITE: u32 = 0xF2FAFF;
-const DIM: u32 = 0xA9C9DC;
-const ACCENT: u32 = 0x62D5FF;
-const WARM: u32 = 0xFFB65C;
-const GREEN: u32 = 0x7BE495;
-const RED: u32 = 0xFF8170;
+pub const WHITE: u32 = 0xF2FAFF;
+pub const DIM: u32 = 0xA9C9DC;
+pub const ACCENT: u32 = 0x62D5FF;
+pub const WARM: u32 = 0xFFB65C;
+pub const GREEN: u32 = 0x7BE495;
+pub const RED: u32 = 0xFF8170;
 
 /// Gövdenin karın altına uzaklığı (boy biriminde): etiket bunun hemen altına yazılır.
 fn belly(id: SpeciesId) -> f32 {
@@ -152,10 +151,13 @@ fn belly(id: SpeciesId) -> f32 {
         SpeciesId::Shark => 0.14,
         SpeciesId::Whale => 0.14,
         SpeciesId::Manta => 0.08,
+        SpeciesId::Turtle => 0.14,
+        SpeciesId::Diver => 0.17,
+        SpeciesId::Mermaid => 0.15,
     }
 }
 
-fn card(p: &mut Painter, x: f32, y: f32, w: f32, h: f32, s: f32) {
+pub fn card(p: &mut Painter, x: f32, y: f32, w: f32, h: f32, s: f32) {
     p.rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, 13.0 * s, rgba(0x9FDCFF, 0.2));
     p.rect(x, y, w, h, 12.0 * s, rgba(0x05121F, 0.9));
 }
@@ -277,7 +279,9 @@ impl Hud {
         if !p.has_font() {
             return;
         }
-        if self.panel {
+        if let (true, Some(b)) = (self.panel, &v.world.snapshot.board) {
+            self.draw_status(p, v, b);
+        } else if self.panel {
             self.draw_panel(p, flags, v);
         } else {
             self.panel_rect = None;
@@ -320,7 +324,7 @@ impl Hud {
     }
 
     /// Metni verilen genişliğe sığdırır; sığmazsa sonunu "…" ile keser.
-    fn fit(p: &mut Painter, px: f32, text: &str, max_w: f32) -> String {
+    pub fn fit(p: &mut Painter, px: f32, text: &str, max_w: f32) -> String {
         if p.measure(px, false, text) <= max_w {
             return text.to_string();
         }
@@ -374,13 +378,27 @@ impl Hud {
                 continue;
             }
             let text = Self::title_of(f);
-            let tw = p.measure(px, filtered, text);
+            let note = f.info.role.note();
+            let bold = filtered || note.is_some();
+            let nw = note.as_ref().map(|n| p.measure(px, false, n)).unwrap_or(0.0);
+            let name_w = p.measure(px, bold, text);
+            let tw = name_w.max(nw);
+            let tall = if note.is_some() { line } else { 0.0 };
             let x = (sp.x - tw * 0.5).clamp(6.0, (v.w - tw - 6.0).max(6.0));
             // Önce balığın hemen altı; doluysa bir satır aşağısı; o da doluysa etiket yazılmaz.
-            let Some(y) = [sp.y, sp.y + line].into_iter().find(|y| clear(x, *y, tw, &placed)) else { continue };
-            placed.push([x, y, tw, line]);
+            let Some(y) = [sp.y, sp.y + line, sp.y + line * 2.0].into_iter().find(|y| clear(x, *y, tw, &placed) && clear(x, *y + tall, tw, &placed)) else { continue };
+            placed.push([x, y, tw, line + tall]);
             let alpha = if filtered { 0.98 } else { (1.2 - depth / 34.0).clamp(0.42, 0.92) * (f.age / 1.5).min(1.0) };
-            p.text_shadow(x, y, px, filtered, rgba(0xEAF6FF, alpha), text);
+            let own = f.info.role != Role::Program;
+            let alpha = if own { alpha.max(0.8) } else { alpha };
+            if own {
+                // Readable from across the room, whatever swims or grows behind it.
+                p.rect(x - 7.0 * v.scale, y - 2.0 * v.scale, tw + 14.0 * v.scale, line + tall + 4.0 * v.scale, 7.0 * v.scale, rgba(0x05121F, 0.42 * (f.age / 1.5).min(1.0)));
+            }
+            p.text_shadow(x + (tw - name_w) * 0.5, y, px, bold, rgba(0xEAF6FF, alpha), text);
+            if let Some(n) = note {
+                p.text_shadow(x + (tw - nw) * 0.5, y + line, px, false, rgba(crate::status::mood_color(f.info.role.mood()), alpha.max(0.85)), &n);
+            }
         }
     }
 
@@ -680,6 +698,9 @@ impl Hud {
         }
         let Some(id) = v.world.hovered else { return };
         let Some(f) = v.world.fish_by_id(id) else { return };
+        if f.info.role != Role::Program {
+            return self.draw_role_card(p, v, Self::title_of(f), &f.info.role, f.hover);
+        }
         let s = v.scale;
         let e = &f.info;
 
@@ -783,7 +804,6 @@ impl Hud {
             let (sign, color) = match t.kind {
                 ToastKind::Joined => ("+", GREEN),
                 ToastKind::Left => ("–", RED),
-                ToastKind::Grew => ("↑", WARM),
             };
             p.rect(x + 6.0 * s, y + 5.0 * s, h - 10.0 * s, h - 10.0 * s, h, rgba(color, 0.9 * alpha));
             let sw = p.measure(px, true, sign);
@@ -852,6 +872,8 @@ mod tests {
             conns: countries.iter().map(|c| c.1).sum(),
             countries,
             fresh: Vec::new(),
+            role: Default::default(),
+            species: None,
         }
     }
 

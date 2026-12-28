@@ -1,0 +1,28 @@
+[Unit]
+Description=Hand the status file to the aquarium screensaver
+After=network-online.target aquarium-collect.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/aquarium-feed/aquarium_feed.py serve /opt/aquarium-feed/config.json /run/aquarium-feed/status
+DynamicUser=yes
+Restart=always
+RestartSec=10
+MemoryMax=64M
+TasksMax=16
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=yes
+IPAddressDeny=any
+# install_feed.sh puts the addresses of "allow" here.
+IPAddressAllow=localhost @ALLOW@
+
+[Install]
+WantedBy=multi-user.target

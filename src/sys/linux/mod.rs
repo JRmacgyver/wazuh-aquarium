@@ -14,6 +14,7 @@ pub mod gpu;
 mod nvml;
 pub mod plasma;
 pub mod procfs;
+pub mod saver;
 pub mod tray;
 pub mod x11;
 
@@ -75,7 +76,7 @@ pub fn message_box(text: &str, error: bool) {
     }
     let tries: [(&str, Vec<&str>); 3] = [
         ("zenity", vec![if error { "--error" } else { "--info" }, "--title=PC Aquarium", "--no-markup", "--no-wrap", "--text", text]),
-        ("kdialog", vec!["--title", "PC Aquarium", if error { "--error" } else { "--msgbox" }, text]),
+        ("kdialog", vec!["--title", "Wazuh Aquarium", if error { "--error" } else { "--msgbox" }, text]),
         ("xmessage", vec!["-center", text]),
     ];
     for (program, args) in tries {

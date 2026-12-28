@@ -1,9 +1,11 @@
 //! Sahne: su hacminin ölçüleri, kamera, günün saatine göre ışık.
 
 pub mod env;
+pub mod place;
 
 use crate::gfx::Globals;
 use crate::util::*;
+use place::Place;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 pub const SURFACE_Y: f32 = 7.0;
@@ -95,8 +97,10 @@ fn v3(c: [f32; 3]) -> Vec3 {
 }
 
 /// `hour`: 0..24 yerel saat. `turbidity`: 0 (berrak) .. 1 (bulanık; bellek doluyken).
-pub fn look_for(hour: f32, turbidity: f32) -> Look {
-    let h = hour.rem_euclid(24.0);
+pub fn look_for(hour: f32, turbidity: f32, place: Place) -> Look {
+    // No daylight reaches the deep sea.
+    let h = if place == Place::Deep { 0.0 } else { hour.rem_euclid(24.0) };
+    let water = place.water();
     let day = smoothstep(5.3, 7.6, h) * (1.0 - smoothstep(17.6, 20.3, h));
     let night = 1.0 - day;
     // Gün doğumu ve batımında ışık sıcak tonlara kayar.
@@ -112,13 +116,13 @@ pub fn look_for(hour: f32, turbidity: f32) -> Look {
     let day_col = Vec3::new(1.0, 0.95, 0.84).lerp(Vec3::new(1.0, 0.56, 0.26), golden);
     let moon_col = Vec3::new(0.5, 0.68, 1.0);
     let sun_col = day_col.lerp(moon_col, night);
-    let sun_int = lerp(2.9 - 0.7 * golden, 0.72, night);
+    let sun_int = lerp(2.9 - 0.7 * golden, 0.72, night) * water.sun;
 
     let t = saturate(turbidity);
-    let clear = |day_c: u32, night_c: u32| v3(hex(day_c)).lerp(v3(hex(night_c)), night);
-    let mut water_top = clear(0x58c9d8, 0x1b4c86);
-    let mut water_mid = clear(0x127fa3, 0x0b2f66);
-    let mut water_deep = clear(0x04304f, 0x03112b);
+    let clear = |c: (u32, u32)| v3(hex(c.0)).lerp(v3(hex(c.1)), night);
+    let mut water_top = clear(water.top);
+    let mut water_mid = clear(water.mid);
+    let mut water_deep = clear(water.deep);
     // Bulanık su yeşile döner ve daha az ışık geçirir.
     let murk = Vec3::new(0.62, 1.0, 0.72);
     water_top = water_top.lerp(water_top * murk, t * 0.8) * (1.0 + 0.25 * golden);
@@ -130,7 +134,7 @@ pub fn look_for(hour: f32, turbidity: f32) -> Look {
 
     let amb_up = (water_top * 0.62 + Vec3::splat(0.01)) * lerp(1.0, 1.15, night);
     let amb_dn = water_deep * 1.25 + water_mid * 0.1;
-    let absorb = Vec3::new(0.105, 0.043, 0.031) * (1.0 + 1.5 * t);
+    let absorb = water.absorb * (1.0 + 1.5 * t);
     Look {
         night,
         sun_dir,
@@ -144,10 +148,10 @@ pub fn look_for(hour: f32, turbidity: f32) -> Look {
         absorb,
         fog_start: lerp(6.0, 3.0, t),
         turbidity: t,
-        shaft: lerp(1.0, 0.55, night) * (1.0 + 0.5 * golden),
+        shaft: lerp(1.0, 0.55, night) * (1.0 + 0.5 * golden) * water.shaft,
         exposure: lerp(1.0, 1.4, night),
         glow: smoothstep(0.55, 1.0, night),
-        caustic: lerp(1.0, 0.75, night) * (1.0 - 0.4 * t),
+        caustic: lerp(1.0, 0.75, night) * (1.0 - 0.4 * t) * water.caustic,
     }
 }
 

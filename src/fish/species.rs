@@ -18,9 +18,12 @@ pub enum SpeciesId {
     Shark,
     Whale,
     Manta,
+    Turtle,
+    Diver,
+    Mermaid,
 }
 
-pub const ALL_SPECIES: [SpeciesId; 11] = [
+pub const ALL_SPECIES: [SpeciesId; 14] = [
     SpeciesId::Sardine,
     SpeciesId::Bream,
     SpeciesId::Clown,
@@ -32,11 +35,23 @@ pub const ALL_SPECIES: [SpeciesId; 11] = [
     SpeciesId::Shark,
     SpeciesId::Whale,
     SpeciesId::Manta,
+    SpeciesId::Turtle,
+    SpeciesId::Diver,
+    SpeciesId::Mermaid,
 ];
 
 impl SpeciesId {
     pub fn index(self) -> usize {
         ALL_SPECIES.iter().position(|s| *s == self).unwrap()
+    }
+
+    /// The name used in the settings file and in the feeds.
+    pub fn key(self) -> String {
+        format!("{self:?}").to_lowercase()
+    }
+
+    pub fn from_key(key: &str) -> Option<SpeciesId> {
+        ALL_SPECIES.into_iter().find(|s| s.key() == key.trim())
     }
 
     /// Türün adının çeviri tablosundaki yeri.
@@ -54,6 +69,9 @@ impl SpeciesId {
             SpeciesId::Shark => Msg::FishShark,
             SpeciesId::Whale => Msg::FishWhale,
             SpeciesId::Manta => Msg::FishManta,
+            SpeciesId::Turtle => Msg::FishTurtle,
+            SpeciesId::Diver => Msg::FishDiver,
+            SpeciesId::Mermaid => Msg::FishMermaid,
         }
     }
 }
@@ -67,6 +85,9 @@ pub const PART_PELVIC: f32 = 4.0;
 pub const PART_PECT_FAN: f32 = 5.0;
 pub const PART_PECT_WING: f32 = 6.0;
 pub const PART_EYE: f32 = 7.0;
+/// Legs (alternating kick) and arms or hair (slow sway) of the visiting figures.
+pub const PART_LIMB: f32 = 8.0;
+pub const PART_LIMB_SLOW: f32 = 9.0;
 
 /// Doku atlasındaki yüzgeç karoları (4 sütun × 2 satır, atlasın alt yarısında).
 pub const TILE_CAUDAL: u32 = 0;
@@ -286,6 +307,7 @@ pub fn species(id: SpeciesId) -> Species {
         SpeciesId::Shark => shark(),
         SpeciesId::Whale => whale(),
         SpeciesId::Manta => manta(),
+        SpeciesId::Turtle | SpeciesId::Diver | SpeciesId::Mermaid => critter(id),
     }
 }
 
@@ -607,6 +629,31 @@ fn manta() -> Species {
         swim: SwimSpec { mode: SwimMode::Ray, wavelength: 2.4, tail_amp: 0.3, env: [0.0, 0.0, 1.0], pivot: 0.4, stride: 0.9, fin_ripple: 0.0, caudal_lag: 0.0, pect_amp: 0.0 },
         mat: MaterialSpec { silver: 0.03, rough: 0.5, irid: 0.0, scale_bump: 0.0, fin_translucency: 0.0, iris: [0.25, 0.22, 0.2], pupil: 0.6 },
         beh: BehaviorSpec { base_len: 2.4, min_scale: 0.6, max_scale: 2.2, speed_idle: 0.2, speed_max: 0.8, turn_rate: 1.2, y_range: (0.3, 0.85), z_range: (-12.0, -1.0), timid: 0.0, predator: false, schooling: 0.0 },
+        scales: ScaleSpec { count: 0.0, start_u: 0.3 },
+        gill_u: 0.0,
+        tex_size: 1024,
+    }
+}
+
+/// The visiting figures. Their shape is built in `critters.rs`; here are only movement, material
+/// and behaviour.
+fn critter(id: SpeciesId) -> Species {
+    let (mode, wavelength, tail_amp, env, stride, pect_amp) = match id {
+        SpeciesId::Turtle => (SwimMode::DorsoVentral, 2.5, 0.0, [0.0, 0.0, 1.0], 0.75, 0.55),
+        SpeciesId::Diver => (SwimMode::Lateral, 2.2, 0.012, [0.2, 0.0, 0.8], 0.3, 0.0),
+        _ => (SwimMode::DorsoVentral, 1.5, 0.13, [0.0, -0.3, 1.3], 0.6, 0.35),
+    };
+    let base_len = if id == SpeciesId::Turtle { 2.5 } else { 3.2 };
+    Species {
+        id,
+        body: BodySpec { dorsal: cv(&[(0.0, 0.0), (0.5, 0.1), (1.0, 0.0)]), ventral: cv(&[(0.0, 0.0), (0.5, 0.1), (1.0, 0.0)]), width: cv(&[(0.0, 0.0), (0.5, 0.1), (1.0, 0.0)]), pinch: 0.0, stations: 8, ring: 8 },
+        median: vec![],
+        caudal: None,
+        paired: vec![],
+        eye: EyeSpec { u: 0.1, y: 0.0, r: if id == SpeciesId::Turtle { 0.0125 } else { 0.0075 } },
+        swim: SwimSpec { mode, wavelength, tail_amp, env, pivot: 0.4, stride, fin_ripple: 0.0, caudal_lag: 0.8, pect_amp },
+        mat: MaterialSpec { silver: 0.6, rough: 0.45, irid: if id == SpeciesId::Mermaid { 0.5 } else { 0.0 }, scale_bump: 0.6, fin_translucency: 0.0, iris: if id == SpeciesId::Mermaid { [0.1, 0.55, 0.45] } else { [0.12, 0.08, 0.04] }, pupil: 0.55 },
+        beh: BehaviorSpec { base_len, min_scale: 0.6, max_scale: 1.8, speed_idle: 0.26, speed_max: 0.6, turn_rate: 1.5, y_range: (0.35, 0.8), z_range: (-3.5, 2.5), timid: 0.0, predator: false, schooling: 0.0 },
         scales: ScaleSpec { count: 0.0, start_u: 0.3 },
         gill_u: 0.0,
         tex_size: 1024,

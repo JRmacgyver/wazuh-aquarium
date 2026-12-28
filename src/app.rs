@@ -7,14 +7,15 @@ use crate::gfx::fishdraw::FishInstance;
 use crate::gfx::renderer::{BubbleInstance, Frame, Renderer};
 use crate::gfx::ui::Painter;
 use crate::gfx::{Globals, Gpu};
-use crate::fish::species::SpeciesId;
 use crate::hud::{self, Hud, Labels, ToastKind};
 use crate::lang::{self, Msg};
-use crate::scene::env::floor_height;
-use crate::scene::{self, Camera, SURFACE_Y};
+use crate::scene::place::Place;
+use crate::scene::{self, Camera};
 use crate::sim::World;
-use crate::sys::demo::Demo;
-use crate::sys::{self, procs, Category, Snapshot};
+use crate::menu::{Action, Menu};
+use crate::sys::settings::Settings;
+use crate::sys::wazuh::{self, Mood, Role, Sample, Source as FeedSource};
+use crate::sys::{self, Snapshot};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -35,11 +36,12 @@ pub struct Options {
     pub scale: Option<f32>,
     pub ui_scale: Option<f32>,
     pub seed: u64,
+    pub settings: Settings,
 }
 
 enum Source {
-    Real { rx: Receiver<Snapshot>, stop: Arc<AtomicBool> },
-    Demo { demo: Box<Demo>, acc: f32 },
+    Real { rx: Receiver<Vec<FeedSource>>, stop: Arc<AtomicBool> },
+    Demo { demo: Sample, acc: f32 },
 }
 
 impl Drop for Source {
@@ -50,10 +52,10 @@ impl Drop for Source {
     }
 }
 
-fn real_source() -> Source {
+fn real_source(set: &Settings) -> Source {
     let (tx, rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
-    procs::spawn(tx, stop.clone(), Duration::from_millis(1500), Box::new(|| {}));
+    wazuh::spawn(tx, stop.clone(), set.feeds.clone());
     Source::Real { rx, stop }
 }
 
@@ -150,12 +152,21 @@ pub struct Core {
     pub hud_area: Option<(i32, i32, i32, i32)>,
     /// Dondurulmuşken zaman ilerlemez (duvar kâğıdı öz sınaması için).
     pub frozen: bool,
+    /// The settings menu and its button belong to the window, not to the screensaver.
+    pub menu_shown: bool,
     scale: SceneScale,
     lists: Vec<Vec<FishInstance>>,
     bubbles: Vec<BubbleInstance>,
-    known: HashMap<String, String>,
+    known: HashMap<String, (String, Mood)>,
     primed: bool,
-    seed: u64,
+    pub settings: Settings,
+    /// The background on screen.
+    place: Place,
+    /// Seconds until the daily background is looked up again.
+    place_check: f32,
+    pub menu: Menu,
+    /// The last answer of every feed: a changed setting is applied to it at once.
+    feed: Vec<FeedSource>,
 }
 
 impl Core {
@@ -163,26 +174,27 @@ impl Core {
         sys::memory_mark("başlangıç", "start");
         let assets = crate::fish::build_assets();
         sys::memory_mark("balık modelleri ve dokuları üretildi", "fish models and textures generated");
-        let scenery = scene::env::build(7);
+        let place = opts.settings.backdrop();
+        let scenery = scene::env::build(7, place);
         let flags = FlagAtlas::new();
         sys::memory_mark("sahne ve bayraklar üretildi", "scenery and flags generated");
         let mut renderer = Renderer::new(&gpu, out_format, w, h, &assets, &scenery, &flags.pixels);
         sys::memory_mark("çizici kuruldu", "renderer created");
         // Ekran kartına yüklenen üretim verisi (dokular, sahne geometrisi) artık gerekmez.
-        let (obstacles, anemone) = (scenery.obstacles.clone(), scenery.anemone);
         drop(assets);
-        drop(scenery);
         sys::memory_mark("üretim verisi bırakıldı", "generation data released");
         let scale = SceneScale::new(w, h, opts.scale);
         renderer.resize(&gpu, w, h, scale.value());
-        let world = World::new(opts.seed, w.max(1) as f32 / h.max(1) as f32, obstacles, anemone);
+        let mut world = World::new(opts.seed, w.max(1) as f32 / h.max(1) as f32, Vec::new(), scenery.anemone);
+        world.set_scenery(scenery.obstacles, scenery.anemone, scenery.vents, place.drifters());
+        world.bubbliness = opts.settings.bubbles;
         let mut hud = Hud::new();
         hud.labels = opts.labels;
         hud.panel = opts.panel;
         if !opts.help {
             hud.help = 0.0;
         }
-        let source = if opts.demo { Source::Demo { demo: Box::new(Demo::new(opts.seed)), acc: 10.0 } } else { real_source() };
+        let source = if opts.demo { Source::Demo { demo: Sample::default(), acc: 10.0 } } else { real_source(&opts.settings) };
         sys::memory_mark("dünya ve veri kaynağı", "world and data source");
         let painter = Painter::new();
         sys::memory_mark("yazı tipleri", "fonts");
@@ -204,12 +216,17 @@ impl Core {
             wallpaper_keys: false,
             hud_area: None,
             frozen: false,
+            menu_shown: false,
             scale,
             lists: Vec::new(),
             bubbles: Vec::new(),
             known: HashMap::new(),
             primed: false,
-            seed: opts.seed,
+            settings: opts.settings.clone(),
+            place,
+            place_check: 60.0,
+            menu: Menu::default(),
+            feed: Vec::new(),
         }
     }
 
@@ -222,7 +239,7 @@ impl Core {
         if on == self.is_demo() {
             return;
         }
-        self.source = if on { Source::Demo { demo: Box::new(Demo::new(self.seed)), acc: 10.0 } } else { real_source() };
+        self.source = if on { Source::Demo { demo: Sample::default(), acc: 10.0 } } else { real_source(&self.settings) };
         // Balıkların hepsi değişeceği için tek tek bildirim gösterilmez.
         self.primed = false;
         let text = self.hud.t(if on { Msg::DemoData } else { Msg::RealProcesses });
@@ -326,68 +343,72 @@ impl Core {
     }
 
     fn apply(&mut self, snap: Snapshot) {
-        let mut now: HashMap<String, String> = HashMap::with_capacity(snap.entries.len());
-        for e in &snap.entries {
-            if e.category != Category::SystemHost {
-                now.insert(e.key.clone(), e.title().to_string());
-            }
-        }
-        if self.primed {
-            let joined: Vec<&String> = now.iter().filter(|(k, _)| !self.known.contains_key(*k)).map(|(_, v)| v).collect();
-            let left: Vec<&String> = self.known.iter().filter(|(k, _)| !now.contains_key(*k)).map(|(_, v)| v).collect();
-            // Toplu değişimlerde (ör. veri kaynağı değişince) ekranı bildirimle doldurma.
-            if joined.len() + left.len() <= 4 {
-                for name in joined {
-                    let text = lang::fill(self.hud.t(Msg::JoinedTank), &[name]);
-                    self.hud.toast(text, ToastKind::Joined);
-                }
-                for name in left {
-                    let text = lang::fill(self.hud.t(Msg::SwamAway), &[name]);
-                    self.hud.toast(text, ToastKind::Left);
+        let now: HashMap<String, (String, Mood)> = snap.entries.iter().map(|e| (e.key.clone(), (e.title().to_string(), e.role.mood()))).collect();
+        // Losing the feed greys every fish; the panel says so once, not one message per agent.
+        let contact = snap.board.as_ref().is_some_and(|b| b.sources.iter().all(|s| s.2));
+        if self.primed && contact && !self.known.is_empty() {
+            let mut news: Vec<(String, ToastKind)> = Vec::new();
+            for e in &snap.entries {
+                let (before, title) = (self.known.get(&e.key).map(|k| k.1), e.title());
+                match (&e.role, before, e.role.mood()) {
+                    (Role::Job(j), None, _) => news.push((format!("{title} started on {}", j.host), ToastKind::Joined)),
+                    (Role::Agent(_), None, _) => news.push((format!("{title} is new"), ToastKind::Joined)),
+                    (Role::Agent(_), Some(b), Mood::Dim) if b != Mood::Dim => news.push((format!("{title} went offline"), ToastKind::Left)),
+                    (Role::Agent(_), Some(Mood::Dim), m) if m != Mood::Dim => news.push((format!("{title} is back online"), ToastKind::Joined)),
+                    _ => {}
                 }
             }
+            for (_, (title, _)) in self.known.iter().filter(|(k, _)| k.starts_with("job:") && !now.contains_key(*k)) {
+                news.push((format!("{title} finished"), ToastKind::Left));
+            }
+            for (text, kind) in news.into_iter().take(4) {
+                self.hud.toast(text, kind);
+            }
         }
-        let primed = self.primed;
         self.known = now;
-        self.primed = true;
+        self.primed = contact;
         self.world.apply_snapshot(snap);
-        // Çalışırken büyüyüp balinaya dönüşen program bildirilir (veri kaynağı değişirken değil).
-        for (key, species) in std::mem::take(&mut self.world.evolved) {
-            if let (true, SpeciesId::Whale, Some(name)) = (primed, species, self.known.get(&key)) {
-                let text = lang::fill(self.hud.t(Msg::BecameWhale), &[name]);
-                self.hud.toast(text, ToastKind::Grew);
-            }
-        }
-    }
-
-    /// Tanılama: örnek verideki bir programın belleğini (MB) değiştirir. Örnek veride değilse ya
-    /// da program yoksa `false`.
-    pub fn demo_memory(&mut self, key: &str, mem_mb: f32) -> bool {
-        match &mut self.source {
-            Source::Demo { demo, .. } => demo.set_memory(key, mem_mb),
-            _ => false,
-        }
+        self.world.evolved.clear();
     }
 
     fn poll_source(&mut self, dt: f32) -> Option<Snapshot> {
-        match &mut self.source {
-            Source::Real { rx, .. } => {
-                let mut last = None;
-                while let Ok(s) = rx.try_recv() {
-                    last = Some(s);
-                }
-                last
-            }
+        let news = match &mut self.source {
+            Source::Real { rx, .. } => rx.try_iter().last(),
             Source::Demo { demo, acc } => {
                 *acc += dt;
-                if *acc >= 1.5 {
+                (*acc >= 1.5).then(|| {
                     *acc = 0.0;
-                    Some(demo.step(1.5))
-                } else {
-                    None
-                }
+                    demo.step(1.5)
+                })
             }
+        };
+        self.feed = news?;
+        Some(wazuh::snapshot(&self.feed, &self.settings))
+    }
+
+    /// Shows the background of the settings, if it is not on screen yet.
+    fn show_place(&mut self) {
+        self.place_check = 60.0;
+        let place = self.settings.backdrop();
+        if place != self.place {
+            self.place = place;
+            let scenery = scene::env::build(7, place);
+            self.renderer.set_scenery(&self.gpu, &scenery);
+            self.world.set_scenery(scenery.obstacles, scenery.anemone, scenery.vents, place.drifters());
         }
+    }
+
+    /// Puts changed settings into effect, on the data already received.
+    pub fn use_settings(&mut self) {
+        self.show_place();
+        self.world.bubbliness = self.settings.bubbles;
+        self.hud.labels = self.settings.labels;
+        self.hud.panel = self.settings.panel;
+        self.tod = self.settings.tod;
+        // A hidden figure leaves because of the setting: that is not news.
+        self.primed = false;
+        let snap = wazuh::snapshot(&self.feed, &self.settings);
+        self.apply(snap);
     }
 
     /// Simülasyonu `dt` saniye ilerletir.
@@ -397,6 +418,10 @@ impl Core {
         }
         let dt = dt.clamp(0.0, 0.1);
         self.time += dt as f64;
+        self.place_check -= dt;
+        if self.place_check <= 0.0 {
+            self.show_place();
+        }
         self.drift += dt as f64 * (0.0035 + 0.012 * self.world.current() as f64);
         if let Some(snap) = self.poll_source(dt) {
             self.apply(snap);
@@ -405,7 +430,7 @@ impl Core {
         let cam = self.camera();
         // Panelin üstündeyken arkasındaki balık seçilmez; imleç bir bayrağın üstündeyse o
         // ülkeye bağlı balıklar vurgulanır.
-        let over_panel = self.hud.over_panel(self.cursor);
+        let over_panel = self.hud.over_panel(self.cursor) || (self.menu_shown && self.menu.over(self.cursor));
         self.world.jelly_hover = !over_panel && self.cursor.is_some_and(|c| self.world.over_jelly(&cam, c.0, c.1, w as f32, h as f32));
         self.world.hovered = if over_panel || self.world.jelly_hover { None } else { self.cursor.and_then(|c| self.world.pick(&cam, c.0, c.1, w as f32, h as f32)) };
         self.world.highlight = match self.hud.flag_hover {
@@ -428,7 +453,9 @@ impl Core {
     /// Ekran görüntüsü için: ilk veriyi bekler, sonra balıklar yerleşsin diye zamanı ileri sarar.
     pub fn warm_up(&mut self, seconds: f32) {
         if let Source::Real { rx, .. } = &self.source {
-            if let Ok(snap) = rx.recv_timeout(Duration::from_secs(6)) {
+            if let Ok(feed) = rx.recv_timeout(Duration::from_secs(15)) {
+                self.feed = feed;
+                let snap = wazuh::snapshot(&self.feed, &self.settings);
                 self.apply(snap);
             }
         } else if let Source::Demo { acc, .. } = &mut self.source {
@@ -446,7 +473,7 @@ impl Core {
         let (iw, ih) = self.renderer.size();
         let cam = self.camera();
         let hour = self.hour();
-        let look = scene::look_for(hour, self.world.turbidity());
+        let look = scene::look_for(hour, self.world.turbidity(), self.place);
         // Gölgelendiriciler tek duyarlıklı çalışır; zaman, duyarlığın yettiği bir aralıkta sarılır.
         let shader_time = (self.time % SHADER_TIME_WRAP) as f32;
         let globals = scene::globals(&cam, &look, shader_time, self.world.current(), (self.drift % 4096.0) as f32, iw, ih);
@@ -459,7 +486,7 @@ impl Core {
             w: ow as f32,
             h: oh as f32,
             area: self.hud_rect(ow, oh),
-            scale: self.ui_scale,
+            scale: self.ui_scale * self.settings.text,
             cursor: self.cursor,
             hour,
             tod: self.tod_name(),
@@ -471,6 +498,10 @@ impl Core {
             self.hud.draw_clean(&mut self.painter, &view);
         } else {
             self.hud.draw(&mut self.painter, &mut self.flags, &view);
+            if self.menu_shown {
+                let board = self.world.snapshot.board.clone().unwrap_or_default();
+                self.menu.draw(&mut self.painter, ow as f32, oh as f32, self.ui_scale, self.cursor, &self.settings, &board);
+            }
         }
         for (cell, px) in self.flags.pending.drain(..) {
             self.renderer.write_flag_cell(&self.gpu, cell, &px);
@@ -504,26 +535,30 @@ impl Core {
         (w, h, img)
     }
 
-    /// Sol tık yem atar, sağ tık yakındaki balıkları ürkütür.
-    pub fn click(&mut self, x: f32, y: f32, right: bool) {
-        // Panele yapılan tıklama akvaryuma geçmez.
-        if self.hud.over_panel(Some((x, y))) {
-            return;
+    /// A left click works the menu; a right click startles the fish near it.
+    pub fn click(&mut self, x: f32, y: f32, right: bool) -> Option<Action> {
+        if self.menu_shown && self.menu.over(Some((x, y))) {
+            if right {
+                return None;
+            }
+            let board = self.world.snapshot.board.clone().unwrap_or_default();
+            let act = self.menu.click(x, y, &mut self.settings, &board);
+            if act == Some(Action::Changed) {
+                self.use_settings();
+            }
+            return act;
+        }
+        if !right || self.hud.over_panel(Some((x, y))) {
+            return None;
         }
         let (w, h) = self.out_size();
         let cam = self.camera();
         let (ro, rd) = cam.ray(x, y, w as f32, h as f32);
         if rd.z.abs() < 1e-4 {
-            return;
+            return None;
         }
-        let hit = |zp: f32| ro + rd * ((zp - ro.z) / rd.z);
-        if right {
-            self.world.startle(hit(-1.0), 4.0);
-            return;
-        }
-        let mut p = hit(-1.5);
-        p.y = p.y.min(SURFACE_Y - 0.4).max(floor_height(p.x, p.z) + 0.6);
-        self.world.feed(p);
+        self.world.startle(ro + rd * ((-1.0 - ro.z) / rd.z), 4.0);
+        None
     }
 }
 

@@ -1,6 +1,6 @@
 # PC Aquarium
 
-[English](README.md)
+[English](PC-Aquarium-README.md)
 
 **Bilgisayarının akvaryumu.** Çalışan her program bir balıktır: bellek kullanımı balığın boyunu,
 işlemci kullanımı yüzme hızını belirler. Ağ bağlantıları, gittikleri ülkenin bayrağını taşıyan
@@ -8,7 +8,7 @@ baloncuklar olarak yüzeye çıkar. Windows ve Linux'ta ekran kartı da bir deni
 yazılmıştır; pencere, tam ekran, ekran koruyucu ya da masaüstü simgelerinin arkasında **canlı duvar
 kâğıdı** olarak çalışır (Windows, macOS ve Linux).
 
-![Gündüz](media/day.jpg)
+![Gündüz](../media/day.jpg)
 
 ## Kim hangi balık?
 
@@ -37,7 +37,7 @@ Yeni açılan program kenardan yüzerek girer, kapanan hızla yüzüp gider. Kü
 
 ## Kullanım
 
-[Son sürümden](../../releases/latest) indir; kurulum yok.
+[Son sürümden](https://github.com/ahmtsahin/pc-aquarium/releases/latest) indir; kurulum yok.
 
 - **Windows:** zip dosyasını aç ve `pc-aquarium.exe` dosyasına çift tıkla. (Zip'i açmadan da çalışır,
   ama o zaman "Windows açılınca başlat" seçeneği geçici bir klasörü hatırlar.)
@@ -78,7 +78,7 @@ ve balıkları vurgulanır. Kart ve her program için en yoğun motor gösterild
 toplanmaz. Birden çok kart varsa ayrılmış belleği en büyük olan izlenir. Örnek veride (`--demo`) her
 platformda görülebilir.
 
-![Denizanasının üstüne gelince ekran kartının yükü, belleği ve onu kullanan programlar görünür](media/jellyfish.webp)
+![Denizanasının üstüne gelince ekran kartının yükü, belleği ve onu kullanan programlar görünür](../media/jellyfish.webp)
 
 Paneldeki bayraklar, programlarının o an açık bağlantılarının gittiği ülkeleri gösterir
 (sayı, bağlantı sayısıdır). **Bir bayrağın üstüne gelince** o ülkeye bağlanan programlar listelenir ve
@@ -96,7 +96,7 @@ Linux desteği yenidir. Ubuntu 26.04 üzerinde, elde bir Linux masaüstü olmada
 ekransız X11 oturumlarında (Openbox, i3 ve pencere yöneticisiz; tepsi olarak Xfce paneli), ekransız
 bir Weston oturumunda ve GNOME'un pencere yöneticisi Mutter altında; KDE Plasma bölümü de Debian 12
 üzerinde ekransız bir Plasma 5.27 oturumunda. O bölümü bir kullanıcı da NVIDIA kartlı gerçek bir
-Plasma 5.27 masaüstünde denedi ([#6](../../issues/6)). Aşağıda öteki masaüstleri için yazılanlar
+Plasma 5.27 masaüstünde denedi ([#6](https://github.com/ahmtsahin/pc-aquarium/issues/6)). Aşağıda öteki masaüstleri için yazılanlar
 beklenen davranıştır; gerçek masaüstlerinden gelecek bildirimler değerlidir.
 
 - **Pencere ve tam ekran:** Wayland'de de X11'de de doğrudan çalışır.
@@ -152,7 +152,7 @@ balıklar bir ekrandan ötekine yüzer. Panel, bildirimler ve yardım satırı a
 birleşim yerine düşmesinler diye). Seçim hatırlanır; ekran takılıp çıkarılınca ya da çözünürlük değişince
 duvar kâğıdı yeniden yerleşir. Ekranlar şöyle numaralanır: 1 ana ekran, ötekiler soldan sağa.
 
-![İki ekrana yayılmış akvaryum](media/two-screens.jpg)
+![İki ekrana yayılmış akvaryum](../media/two-screens.jpg)
 
 Sistem de sahneye yansır: işlemci yükü arttıkça akıntı güçlenir, bellek dolmaya yaklaştıkça su bulanır,
 işlemciyi yoran programın balığı solungaçlarından kabarcık çıkarır. Işık, bilgisayarın saatine göre
@@ -183,7 +183,7 @@ Rusça. Sistemin görüntüleme dili bunlardan biriyse o dilde, değilse İngili
 bilgi kartları, bildirimler, simge menüsü, ülke adları ve Windows'un kendi programlarının adları
 seçili dilde yazılır; sayılar da dile uyar (`2,70 GB` / `2.70 GB`).
 
-![Sekiz dilde panel](media/languages.jpg)
+![Sekiz dilde panel](../media/languages.jpg)
 
 Dil çalışırken de değiştirilebilir: `G` tuşu sıradaki dile geçer; simge
 menüsündeki **Dil** alt menüsünde bütün diller ve sistemin dili seçeneği vardır. Seçim hatırlanır
@@ -290,6 +290,6 @@ Apple M2 (Metal, 1920×1080) üzerinde duvar kâğıdı görünürken (`CVDispla
 
 ## Lisans
 
-PC Aquarium [MIT lisansı](LICENSE) ile yayımlanır: lisans metni yanında kaldığı sürece serbestçe
+PC Aquarium [MIT lisansı](../LICENSE) ile yayımlanır: lisans metni yanında kaldığı sürece serbestçe
 kullanabilir, değiştirebilir ve paylaşabilirsin. Ülke tablosu kendi lisansını (CC BY 4.0) korur;
-kullanılan Rust kütüphaneleri de öyle, listesi [THIRD-PARTY.md](THIRD-PARTY.md) dosyasındadır.
+kullanılan Rust kütüphaneleri de öyle, listesi [THIRD-PARTY.md](../THIRD-PARTY.md) dosyasındadır.

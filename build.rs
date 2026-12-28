@@ -12,8 +12,8 @@ fn main() {
     if msvc {
         let dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
         let manifest = std::path::Path::new(&dir).join("app.manifest");
-        println!("cargo:rustc-link-arg-bin=pc-aquarium=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg-bin=pc-aquarium=/MANIFESTINPUT:{}", manifest.display());
+        println!("cargo:rustc-link-arg-bin=wazuh-aquarium=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-bin=wazuh-aquarium=/MANIFESTINPUT:{}", manifest.display());
     }
     #[cfg(target_os = "macos")]
     {

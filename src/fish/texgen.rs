@@ -16,22 +16,22 @@ pub struct FishTextures {
 }
 
 #[derive(Clone, Copy)]
-struct Skin {
-    col: [f32; 3],
-    alpha: f32,
-    silver: f32,
-    rough: f32,
-    height: f32,
+pub(super) struct Skin {
+    pub(super) col: [f32; 3],
+    pub(super) alpha: f32,
+    pub(super) silver: f32,
+    pub(super) rough: f32,
+    pub(super) height: f32,
 }
 
 impl Skin {
-    fn new(col: [f32; 3]) -> Self {
+    pub(super) fn new(col: [f32; 3]) -> Self {
         Skin { col, alpha: 1.0, silver: 0.0, rough: 0.45, height: 0.0 }
     }
-    fn tint(&mut self, to: [f32; 3], k: f32) {
+    pub(super) fn tint(&mut self, to: [f32; 3], k: f32) {
         self.col = mix3(self.col, to, saturate(k));
     }
-    fn shade(&mut self, k: f32) {
+    pub(super) fn shade(&mut self, k: f32) {
         self.col = mul3(self.col, k);
     }
 }
@@ -40,6 +40,7 @@ pub fn paint(sp: &Species, eye_uv: [f32; 4]) -> FishTextures {
     let n = sp.tex_size as usize;
     let mut skins = vec![Skin::new([0.0; 3]); n * n];
     let seed = sp.id.index() as u32 * 977 + 13;
+    let critter = super::critters::is_critter(sp.id);
 
     // Gövde: atlasın üst yarısı.
     for py in 0..n / 2 {
@@ -48,7 +49,7 @@ pub fn paint(sp: &Species, eye_uv: [f32; 4]) -> FishTextures {
             let yn = (py as f32 + 0.5) / n as f32;
             let u = saturate((xn - BODY_U0) / (BODY_U1 - BODY_U0));
             let v = saturate((yn - BODY_V0) / (BODY_V1 - BODY_V0));
-            skins[py * n + px] = if sp.id == SpeciesId::Manta { manta_skin(u, v, seed) } else { body_skin(sp, u, v, eye_uv, seed) };
+            skins[py * n + px] = if critter { super::critters::body_skin(sp.id, u, v, seed) } else if sp.id == SpeciesId::Manta { manta_skin(u, v, seed) } else { body_skin(sp, u, v, eye_uv, seed) };
         }
     }
     // Yüzgeç karoları.
@@ -61,7 +62,7 @@ pub fn paint(sp: &Species, eye_uv: [f32; 4]) -> FishTextures {
                 let yn = (py as f32 + 0.5) / n as f32;
                 let a = saturate((xn - x0) / (x1 - x0));
                 let b = saturate((yn - y0) / (y1 - y0));
-                skins[py * n + px] = fin_skin(sp, tile, a, b, seed);
+                skins[py * n + px] = if critter { super::critters::tile_skin(sp.id, tile, a, b, seed) } else { fin_skin(sp, tile, a, b, seed) };
             }
         }
     }
@@ -233,7 +234,7 @@ fn body_skin(sp: &Species, u: f32, v: f32, eye_uv: [f32; 4], seed: u32) -> Skin 
         SpeciesId::Grouper => grouper_body(u, v, ys, seed),
         SpeciesId::Shark => shark_body(u, ys, n_lo),
         SpeciesId::Whale => whale_body(u, v, ys, n_lo, seed),
-        SpeciesId::Manta => unreachable!(),
+        SpeciesId::Manta | SpeciesId::Turtle | SpeciesId::Diver | SpeciesId::Mermaid => unreachable!(),
     };
     // İnce deri dokusu.
     s.shade(0.95 + 0.1 * n_hi);
@@ -616,7 +617,7 @@ fn fin_style(id: SpeciesId, tile: u32) -> FinStyle {
         (Shark, _) => edge(solid(0x6a6763, 0x77726b), 0x141416, 0.3),
         (Whale, TILE_PECTORAL) => solid(0x9c9e9c, 0xd9dad8),
         (Whale, _) => solid(0x2a2e34, 0x1d2025),
-        (Manta, _) => solid(0x14171b, 0x14171b),
+        (Manta | Turtle | Diver | Mermaid, _) => solid(0x14171b, 0x14171b),
     }
 }
 

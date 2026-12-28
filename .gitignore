@@ -3,3 +3,7 @@
 *.exe
 *.scr
 *.zip
+/dist
+__pycache__/
+# Your own server addresses and script lists.
+/private

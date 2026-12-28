@@ -6,11 +6,49 @@
 
 use crate::hud::Labels;
 use crate::lang::Lang;
+use crate::scene::place::Place;
 use crate::sys::screens::Choice;
+use crate::fish::species::SpeciesId;
+use crate::sys::wazuh::{default_species, Job};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+/// Settings for every account of a computer; an account's own file wins over this one.
+const SHARED: &str = "/etc/wazuh-aquarium/settings.txt";
+
+/// Lock the screen when the screensaver ends?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lock {
+    /// As the desktop's own screensaver does.
+    Desktop,
+    Always,
+    Never,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    /// Where the feeds are: "192.168.1.10:8787".
+    pub feeds: Vec<String>,
+    /// Group name → fish, where it differs from the default.
+    pub species: BTreeMap<String, SpeciesId>,
+    /// "host/script" → figure, or `None` to hide it.
+    pub figures: BTreeMap<String, Option<SpeciesId>>,
+    pub jobs: bool,
+    /// Fish size: 0 small, 1 normal, 2 large.
+    pub size: usize,
+    /// The background; `None` = a different one every day.
+    pub place: Option<Place>,
+    /// Bubbles from the ground: 0 few, 1 normal, 2 many.
+    pub bubbles: usize,
+    /// Text size (1 = 100%).
+    pub text: f32,
+    /// 60 frames a second instead of 30.
+    pub smooth: bool,
+    /// Minutes without input until the screensaver starts; 0 = never.
+    pub idle: u32,
+    pub lock: Lock,
+    /// Minutes until the screensaver ends by itself; 0 = never.
+    pub off_after: u32,
     pub labels: Labels,
     pub panel: bool,
     /// Elle seçilmiş gün saati (0 sabah .. 3 gece); `None` = bilgisayarın saati.
@@ -23,7 +61,25 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { labels: Labels::Big, panel: true, tod: None, lang: None, screen: Choice::default() }
+        Settings {
+            feeds: Vec::new(),
+            species: BTreeMap::new(),
+            figures: BTreeMap::new(),
+            jobs: true,
+            size: 1,
+            place: Some(Place::Reef),
+            bubbles: 1,
+            text: 1.25,
+            smooth: false,
+            idle: 10,
+            lock: Lock::Desktop,
+            off_after: 120,
+            labels: Labels::All,
+            panel: true,
+            tod: None,
+            lang: None,
+            screen: Choice::default(),
+        }
     }
 }
 
@@ -42,7 +98,7 @@ fn path() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-        .map(|p| p.join("pc-aquarium").join("settings.txt"))
+        .map(|p| p.join("wazuh-aquarium").join("settings.txt"))
 }
 
 /// Ayar dosyasının durduğu klasör (uygulamanın öteki küçük dosyaları da buraya yazılır).
@@ -62,14 +118,39 @@ impl Settings {
                     s.labels = match value {
                         "all" => Labels::All,
                         "off" => Labels::Off,
-                        _ => Labels::Big,
+                        "big" => Labels::Big,
+                        _ => s.labels,
                     }
                 }
                 "panel" => s.panel = value != "0",
                 "time" => s.tod = value.parse::<usize>().ok().filter(|i| *i < 4),
                 "lang" => s.lang = Lang::from_code(value),
                 "screen" => s.screen = Choice::parse(value).unwrap_or_default(),
-                _ => {}
+                "feed" if s.feeds.len() < 8 && !value.is_empty() => s.feeds.push(value.to_string()),
+                "scripts" => s.jobs = value != "0",
+                "size" => s.size = value.parse().ok().filter(|i| *i < 3).unwrap_or(s.size),
+                "text" => s.text = value.parse().ok().filter(|v: &f32| (0.5..=4.0).contains(v)).unwrap_or(s.text),
+                "background" => s.place = if value == "daily" { None } else { Place::from_key(value).or(s.place) },
+                "bubbles" => s.bubbles = value.parse().ok().filter(|i| *i < 3).unwrap_or(s.bubbles),
+                "smooth" => s.smooth = value == "1",
+                "idle" => s.idle = value.parse().unwrap_or(s.idle),
+                "off_after" => s.off_after = value.parse().unwrap_or(s.off_after),
+                "lock" => {
+                    s.lock = match value {
+                        "always" => Lock::Always,
+                        "never" => Lock::Never,
+                        _ => Lock::Desktop,
+                    }
+                }
+                other => {
+                    if let (Some(group), Some(id)) = (other.strip_prefix("fish."), SpeciesId::from_key(value)) {
+                        s.species.insert(group.to_string(), id);
+                    } else if let Some(job) = other.strip_prefix("script.") {
+                        if let Some(figure) = if value == "off" { Some(None) } else { SpeciesId::from_key(value).map(Some) } {
+                            s.figures.insert(job.to_string(), figure);
+                        }
+                    }
+                }
             }
         }
         s
@@ -83,20 +164,71 @@ impl Settings {
         };
         let tod = self.tod.map(|i| i.to_string()).unwrap_or_else(|| "auto".to_string());
         let lang = self.lang.map(|l| l.code()).unwrap_or("auto");
-        format!("labels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\n", if self.panel { 1 } else { 0 }, self.screen.to_text())
+        let lock = match self.lock {
+            Lock::Desktop => "desktop",
+            Lock::Always => "always",
+            Lock::Never => "never",
+        };
+        let mut out = format!(
+            "labels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\nscripts={}\nsize={}\ntext={}\nsmooth={}\nbackground={}\nbubbles={}\nidle={}\noff_after={}\nlock={lock}\n",
+            self.panel as u8,
+            self.screen.to_text(),
+            self.jobs as u8,
+            self.size,
+            self.text,
+            self.smooth as u8,
+            self.place.map(|p| p.key()).unwrap_or("daily"),
+            self.bubbles,
+            self.idle,
+            self.off_after
+        );
+        for f in &self.feeds {
+            out += &format!("feed={f}\n");
+        }
+        for (g, s) in &self.species {
+            out += &format!("fish.{g}={}\n", s.key());
+        }
+        for (j, f) in &self.figures {
+            out += &format!("script.{j}={}\n", f.map(|s| s.key()).unwrap_or_else(|| "off".into()));
+        }
+        out
+    }
+
+    /// The background to show now.
+    pub fn backdrop(&self) -> Place {
+        self.place.unwrap_or_else(|| Place::of_day(crate::sys::local_day()))
+    }
+
+    pub fn species_of(&self, group: &str) -> SpeciesId {
+        self.species.get(group).copied().unwrap_or_else(|| default_species(group))
+    }
+
+    pub fn figure_of(&self, job: &Job) -> Option<SpeciesId> {
+        self.figures.get(&job.key()).copied().unwrap_or(job.figure)
     }
 
     /// Dosya yoksa ya da okunamıyorsa varsayılanlar.
     pub fn load() -> Settings {
-        path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| Settings::parse(&t)).unwrap_or_default()
+        let shared = std::fs::read_to_string(SHARED).unwrap_or_default();
+        let Some(own) = path().and_then(|p| std::fs::read_to_string(p).ok()) else { return Settings::parse(&shared) };
+        let mut s = Settings::parse(&own);
+        // The feeds are set once for the computer; an account only needs them to differ from that.
+        if s.feeds.is_empty() {
+            s.feeds = Settings::parse(&shared).feeds;
+        }
+        s
     }
 
     pub fn save(&self) {
+        let mut own = self.clone();
+        if Settings::parse(&std::fs::read_to_string(SHARED).unwrap_or_default()).feeds == own.feeds {
+            own.feeds.clear();
+        }
         if let Some(p) = path() {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = std::fs::write(p, self.to_text());
+            let _ = std::fs::write(p, own.to_text());
         }
     }
 }
@@ -370,9 +502,26 @@ mod tests {
     fn settings_survive_a_round_trip() {
         for s in [
             Settings::default(),
-            Settings { labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All },
-            Settings { labels: Labels::Off, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2) },
+            Settings { labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All, ..Settings::default() },
+            Settings { labels: Labels::Big, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2), ..Settings::default() },
+            Settings {
+                feeds: vec!["192.168.1.10:8787".into(), "192.168.1.11:8787".into()],
+                species: [("My servers".to_string(), SpeciesId::Shark)].into(),
+                figures: [("box/a.b".to_string(), None), ("box/c".to_string(), Some(SpeciesId::Mermaid))].into(),
+                jobs: false,
+                size: 2,
+                text: 1.5,
+                smooth: true,
+                idle: 0,
+                lock: Lock::Never,
+                off_after: 0,
+                ..Settings::default()
+            },
         ] {
+            assert_eq!(Settings::parse(&s.to_text()), s);
+        }
+        for place in crate::scene::place::ALL_PLACES.into_iter().map(Some).chain([None]) {
+            let s = Settings { place, bubbles: 2, ..Settings::default() };
             assert_eq!(Settings::parse(&s.to_text()), s);
         }
         // Her dil kendi koduyla yazılıp okunur.
@@ -388,7 +537,7 @@ mod tests {
     #[test]
     fn damaged_settings_fall_back_to_defaults() {
         assert_eq!(Settings::parse(""), Settings::default());
-        assert_eq!(Settings::parse("labels\ntime=99\npanel=yes\nlang=xx\nscreen=sol\nunknown=1"), Settings::default());
+        assert_eq!(Settings::parse("labels\ntime=99\npanel=yes\nlang=xx\nscreen=sol\nunknown=1\nsize=9\ntext=99\nidle=soon\nbackground=moon\nbubbles=9\nfish.A=dragon\nscript.b=whatever"), Settings::default());
         // Tanınan satırlar, bozuk satırların yanında da okunur.
         assert_eq!(Settings::parse("çöp\npanel=0\n").panel, false);
     }

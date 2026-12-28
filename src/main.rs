@@ -1,4 +1,5 @@
-//! PC Aquarium — bilgisayarının akvaryumu.
+//! Wazuh Aquarium — a live screensaver that shows the state of a home network as a fish tank.
+//! Built on PC Aquarium by ahmtsahin (MIT license); the description below is the original's.
 //!
 //! Çalışan her program bir balıktır: belleği boyunu, işlemci kullanımı hızını belirler.
 //! Ağ bağlantıları, gittikleri ülkenin bayrağını taşıyan baloncuklar olarak yüzeye çıkar.
@@ -38,14 +39,17 @@ mod flags;
 mod gfx;
 mod hud;
 mod lang;
+mod menu;
 mod scene;
 mod sim;
+mod status;
 mod sys;
 mod util;
 
 use app::{Core, Options};
 use hud::Labels;
 use lang::{Lang, Msg};
+use menu::Action;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -170,52 +174,33 @@ Keys: L labels, H panel, T time of day, D demo, W wallpaper, F / F11 fullscreen,
       (as a wallpaper the right click opens the desktop menu; there middle or Option+click startles).";
 
 #[cfg(target_os = "linux")]
-const USAGE_TR: &str = "PC Aquarium — bilgisayarının akvaryumu
-
-Kullanım: pc-aquarium [seçenekler]
-
-  --wallpaper        Masaüstünde, pencerelerin arkasında canlı duvar kâğıdı olarak aç
-  --fullscreen       Tam ekran aç
-  --monitor N        Kullanılacak ekran (1 ana ekran, 2, ...); verilmezse menüde seçilen
-  --span             Bütün ekranlara yay: tek geniş akvaryum
-  --demo             Gerçek programlar yerine örnek veriyle çalış
-  --labels KİP       Balık adları: big (büyükler), all (hepsi), off (kapalı)
-  --no-panel         Sistem özeti panelini gizle
-  --hour SAAT        Günün saatini sabitle (0-24); verilmezse bilgisayarın saati
-  --fps SAYI         Kare sınırı (varsayılan: 60, duvar kâğıdında 30)
-  --eco              Pencere ve tam ekranda 3 sn işlem yapılmazsa 30 kare/sn (--fps önceliklidir)
-  --scale ORAN       Sahne çizim ölçeğini sabitle (0.3-1.0); varsayılan otomatik
-  --lang KOD         Arayüz dili: en, tr, de, fr, es, it, pt, ru (verilmezse sistemin dili)
-  --shot DOSYA.png   Pencere açmadan tek kare çizip kaydet (--size GxY, --warm SANİYE)
-  /s                 Ekran koruyucu kipinde aç
-
-Tuşlar: L etiketler, H panel, T gün/gece, D demo, W duvar kâğıdı, F / F11 tam ekran,
-        M ekran, S görüntü kaydet, G dil, Esc çıkış. Sol tık yem atar, sağ tık ürkütür
-        (duvar kâğıdında ayarlar ve çıkış, sistem tepsisindeki balık simgesindedir).";
+const USAGE_TR: &str = USAGE_EN;
 
 #[cfg(target_os = "linux")]
-const USAGE_EN: &str = "PC Aquarium — your computer's fish tank
+const USAGE_EN: &str = "Wazuh Aquarium — your network as a fish tank
 
-Usage: pc-aquarium [options]
+Usage: wazuh-aquarium [options]
 
+Without options it opens in a window with the settings menu.
+
+  --watch            Wait in the background and start the screensaver when nobody is there
+  /s                 Show the screensaver now
   --wallpaper        Run as a live wallpaper on the desktop, behind your windows
   --fullscreen       Open fullscreen
-  --monitor N        Screen to use (1 is the main one, 2, ...); the menu choice by default
+  --monitor N        Screen to use (1 is the main one, 2, ...); the saved choice by default
   --span             Stretch across all screens: one wide aquarium
-  --demo             Use sample data instead of your real programs
+  --demo             Use sample data instead of the Wazuh feeds
+  --background NAME  reef, kelp, wreck, temple or deep; the saved choice by default
   --labels MODE      Fish names: big (largest only), all, off
-  --no-panel         Hide the system summary panel
+  --no-panel         Hide the status panel
   --hour HOUR        Fix the time of day (0-24); the system clock by default
-  --fps N            Frame cap (default: 60, or 30 for wallpaper)
+  --fps N            Frame cap
   --eco              Cap windowed and fullscreen modes at 30 FPS after 3s idle (--fps overrides)
   --scale RATIO      Fix the scene render scale (0.3-1.0); automatic by default
-  --lang CODE        Interface language: en, tr, de, fr, es, it, pt, ru (the system's by default)
   --shot FILE.png    Render one frame without opening a window (--size WxH, --warm SECONDS)
-  /s                 Run in screensaver mode
 
-Keys: L labels, H panel, T time of day, D demo, W wallpaper, F / F11 fullscreen,
-      M screen, S save image, G language, Esc quit. Left click feeds, right click startles
-      (as a wallpaper, settings and exit are in the fish icon in the system tray).";
+Keys: O settings, L names, H panel, T time of day, F / F11 fullscreen, S save image, Esc quit.
+      Right click startles the fish.";
 
 /// Yardım metni, geçerli dilde.
 fn usage() -> &'static str {
@@ -306,7 +291,9 @@ struct Cli {
     exit_after: Option<f32>,
     strategy: Option<Strategy>,
     selftest: bool,
-    feed: bool,
+    /// Started by the idle watcher: lock the screen on the way out.
+    from_watch: bool,
+    menu: Option<usize>,
     hover: Option<String>,
     time: f32,
     list: bool,
@@ -330,9 +317,6 @@ struct Cli {
     toggle_lang: bool,
     /// Tanılama: tek karede imlecin duracağı yer (piksel).
     cursor: Option<(f32, f32)>,
-    /// Tanılama: örnek verideki programların belleğini değiştir: (anahtar, MB, saniye), sırayla.
-    /// Tek karede her değişiklikten sonra o kadar süre yüzülür; senaryoda değişiklik o anda yapılır.
-    grow: Vec<(String, f32, f32)>,
     /// Tanılama: bu anahtarlı balığın hareketini izle ve özetle.
     trace: Option<String>,
     /// Tanılama: kare sınırını yenilemeye kilitleme, yalnızca zamanlayıcı kullan (karşılaştırma için).
@@ -345,7 +329,8 @@ fn parse_args() -> Result<Option<Cli>, String> {
     let saved = Settings::load();
     // Dil en başta belirlenir: ayrıştırma hataları ve yardım metni de doğru dilde çıksın.
     // Sıra: `--lang`, yoksa uygulamada seçilip kaydedilen dil, o da yoksa Windows'un dili.
-    lang::set(saved.lang);
+    // The status board's own texts are English only, so the original's texts follow.
+    lang::set(Some(saved.lang.unwrap_or(Lang::En)));
     if let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--lang")) {
         if let Some(l) = args.get(i + 1).and_then(|v| Lang::from_code(v)) {
             lang::set(Some(l));
@@ -353,7 +338,7 @@ fn parse_args() -> Result<Option<Cli>, String> {
     }
     let mut cli = Cli {
         mode: Mode::Window,
-        opts: Options { demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
+        opts: Options { demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208, settings: saved.clone() },
         shot: None,
         gallery: None,
         focus: None,
@@ -365,7 +350,8 @@ fn parse_args() -> Result<Option<Cli>, String> {
         exit_after: None,
         strategy: None,
         selftest: false,
-        feed: false,
+        from_watch: false,
+        menu: None,
         hover: None,
         time: 3.0,
         list: false,
@@ -380,7 +366,6 @@ fn parse_args() -> Result<Option<Cli>, String> {
         saved_lang: saved.lang,
         toggle_lang: false,
         cursor: None,
-        grow: Vec::new(),
         trace: None,
         timer_pacing: false,
     };
@@ -401,6 +386,10 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--window" => cli.mode = Mode::Window,
             "--demo" => cli.opts.demo = true,
             "--no-panel" => cli.opts.panel = false,
+            "--background" => {
+                let v = value("--background")?.to_lowercase();
+                cli.opts.settings.place = Some(scene::place::Place::from_key(&v).ok_or("--background takes reef, kelp, wreck, temple or deep")?);
+            }
             "--no-help" => cli.opts.help = false,
             "--labels" => {
                 cli.opts.labels = match value("--labels")?.to_lowercase().as_str() {
@@ -430,7 +419,11 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--focus" => cli.focus = Some(number(value("--focus")?, "--focus")? as usize),
             "--time" => cli.time = number(value("--time")?, "--time")?,
             "--warm" => cli.warm = number(value("--warm")?, "--warm")?.clamp(0.0, 600.0),
-            "--feed" => cli.feed = true,
+            "--from-watch" => cli.from_watch = true,
+            // Diagnostics: draw this page of the settings menu into the single frame.
+            "--menu" => cli.menu = Some(number(value("--menu")?, "--menu")? as usize),
+            #[cfg(target_os = "linux")]
+            "--watch" => return sys::linux::saver::watch().map(|_| None),
             "--list" => cli.list = true,
             "--monitor" => cli.screen = Some(Choice::One((number(value("--monitor")?, "--monitor")? as usize).clamp(1, 64))),
             "--span" => cli.screen = Some(Choice::All),
@@ -485,17 +478,6 @@ fn parse_args() -> Result<Option<Cli>, String> {
                 cli.cursor = Some(parsed.ok_or_else(|| text2!("--cursor: 1650,157 gibi bir değer bekleniyordu, '{}' geldi", "--cursor: expected a value like 1650,157, got '{}'", v))?);
             }
             "--selftest-device-lost" => cli.selftest_lost = true,
-            "--grow" => {
-                let v = value("--grow")?;
-                // Virgülle ayrılmış adımlar: program=MB@saniye.
-                let step = |s: &str| {
-                    let (key, rest) = s.split_once('=')?;
-                    let (mem, secs) = rest.split_once('@').unwrap_or((rest, "3"));
-                    Some((key.trim().to_lowercase(), mem.trim().parse::<f32>().ok()?, secs.trim().parse::<f32>().ok()?.clamp(0.0, 600.0)))
-                };
-                let steps: Option<Vec<(String, f32, f32)>> = v.split(',').map(step).collect();
-                cli.grow = steps.ok_or_else(|| text2!("--grow: code=2300@3 gibi bir değer bekleniyordu, '{}' geldi", "--grow: expected a value like code=2300@3, got '{}'", v))?;
-            }
             "--hover" => cli.hover = Some(value("--hover")?),
             "--exit-after" => cli.exit_after = Some(number(value("--exit-after")?, "--exit-after")?),
             "--size" => {
@@ -553,14 +535,7 @@ fn parse_args() -> Result<Option<Cli>, String> {
                 cli.mode = Mode::Wallpaper;
             }
             "--help" | "-h" | "/?" => {
-                // Ülke tablosunun kaynağı ve tarihi de burada belirtilir (CC BY 4.0 gereği).
-                let table = sys::geo::Geo::load().map(|g| g.label().to_string()).unwrap_or_default();
-                let text = text2!(
-                    "{}\n\nÜlke bilgisi: IP Geolocation by DB-IP (https://db-ip.com), tablo: {}. Adresler yalnızca bu bilgisayarda, uygulamaya gömülü tabloda aranır.",
-                    "{}\n\nCountry data: IP Geolocation by DB-IP (https://db-ip.com), table: {}. Addresses are looked up only on this computer, in the table built into the app.",
-                    usage(),
-                    table
-                );
+                let text = usage().to_string();
                 println!("{text}");
                 message_box(&text, false);
                 return Ok(None);
@@ -568,6 +543,9 @@ fn parse_args() -> Result<Option<Cli>, String> {
             other => return Err(text2!("Bilinmeyen seçenek: {}\n\n{}", "Unknown option: {}\n\n{}", other, usage())),
         }
         i += 1;
+    }
+    if cli.mode == Mode::Saver && cli.fps.is_none() {
+        cli.fps = Some(if saved.smooth { 60 } else { 30 });
     }
     Ok(Some(cli))
 }
@@ -581,7 +559,7 @@ fn message_box(text: &str, error: bool) {
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK};
         let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-        unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("PC Aquarium").as_ptr(), MB_OK | if error { MB_ICONERROR } else { MB_ICONINFORMATION }) };
+        unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("Wazuh Aquarium").as_ptr(), MB_OK | if error { MB_ICONERROR } else { MB_ICONINFORMATION }) };
     }
     #[cfg(target_os = "macos")]
     {
@@ -605,13 +583,14 @@ fn run_gallery(cli: &Cli, out: &str) -> Result<(), String> {
     use glam::Vec3;
     let (w, h) = cli.size;
     let assets = fish::build_assets();
-    let scenery = scene::env::build(7);
+    let place = cli.opts.settings.backdrop();
+    let scenery = scene::env::build(7, place);
     let instance = gfx::new_instance();
     let gpu = gfx::Gpu::new(&instance, None, false)?;
     let atlas = flags::FlagAtlas::new();
     let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, w, h, &assets, &scenery, &atlas.pixels);
     let cam = scene::Camera::new(w as f32 / h as f32, 0.0);
-    let look = scene::look_for(cli.opts.hour.unwrap_or(13.0), 0.0);
+    let look = scene::look_for(cli.opts.hour.unwrap_or(13.0), 0.0, place);
     let time = cli.time;
     let globals = scene::globals(&cam, &look, time, 0.2, time * 0.006, w, h);
     let mut lists: Vec<Vec<FishInstance>> = vec![Vec::new(); ALL_SPECIES.len()];
@@ -713,7 +692,7 @@ fn crowded_spot(core: &Core, w: f32, h: f32) -> Option<(f32, f32)> {
 /// ve video üretmek için). Her kareden önce 32 baytlık bir başlık gelir: "REEL", kare numarası,
 /// genişlik, yükseklik, imleç x ve y (imleç yoksa eksi), olay (1 sol tık, 2 sağ tık), saat.
 ///
-/// Senaryolar: `swim` (yalnızca yüzme), `feed` (iki kez yem atılır), `startle` (kalabalık bir yere
+/// Senaryolar: `swim` (yalnızca yüzme), `startle` (kalabalık bir yere
 /// sağ tık), `daynight` (bir gün baştan sona), `hover` (önce bir balığın, sonra paneldeki ilk
 /// bayrağın üstüne gelinir).
 fn run_reel(cli: &Cli, scene: &str) -> Result<(), String> {
@@ -741,31 +720,11 @@ fn run_reel(cli: &Cli, scene: &str) -> Result<(), String> {
     let mut out = std::io::BufWriter::with_capacity(1 << 22, stdout.lock());
     let mut spot: Option<(f32, f32)> = None;
     let mut clicked = [false; 2];
-    let mut grown = 0;
     for i in 0..frames {
         let t = i as f32 / fps;
         let mut cursor: Option<(f32, f32)> = None;
         let mut event = 0u32;
-        // Her senaryoda kullanılabilir: verilen anlarda programların belleği değişir.
-        while let Some((key, mem, at)) = cli.grow.get(grown) {
-            if t < *at {
-                break;
-            }
-            grown += 1;
-            core.demo_memory(key, *mem);
-        }
         match scene {
-            "feed" => {
-                let (rest, a, b) = ((fw * 0.82, fh * 0.78), (fw * 0.40, fh * 0.34), (fw * 0.63, fh * 0.47));
-                cursor = Some(if t < 3.0 { mix(rest, a, ease(0.3, 1.1, t)) } else { mix(a, b, ease(3.3, 4.0, t)) });
-                for (n, (at, target)) in [(1.3f32, a), (4.2f32, b)].into_iter().enumerate() {
-                    if t >= at && !clicked[n] {
-                        clicked[n] = true;
-                        core.click(target.0, target.1, false);
-                        event = 1;
-                    }
-                }
-            }
             "startle" => {
                 let target = *spot.get_or_insert_with(|| crowded_spot(&core, fw, fh).unwrap_or((fw * 0.5, fh * 0.5)));
                 cursor = Some(mix((fw * 0.86, fh * 0.2), target, ease(0.3, 1.3, t)));
@@ -815,20 +774,9 @@ fn run_shot(cli: &Cli, out: &str) -> Result<(), String> {
     opts.scale = Some(opts.scale.unwrap_or(1.0));
     let mut core = Core::new(gpu, wgpu::TextureFormat::Rgba8UnormSrgb, w, h, &opts);
     core.warm_up(cli.warm);
-    if cli.feed {
-        core.click(w as f32 * 0.4, h as f32 * 0.3, false);
-        for _ in 0..100 {
-            core.tick(1.0 / 30.0);
-        }
-    }
-    for (key, mem, after) in &cli.grow {
-        // Bir programın belleği değişir, sonra verilen süre kadar yüzülür: dönüşüm bu arada olur.
-        if !core.demo_memory(key, *mem) {
-            note!("uyarı: örnek veride '{}' adlı program yok", "warning: the sample data has no program named '{}'", key);
-        }
-        for _ in 0..(*after * 30.0) as u32 {
-            core.tick(1.0 / 30.0);
-        }
+    if let Some(page) = cli.menu {
+        core.menu_shown = true;
+        core.menu.show(page);
     }
     if let Some(key) = &cli.hover {
         // İmleci istenen balığın üstünde tut; bilgi kartı belirsin.
@@ -1216,6 +1164,7 @@ struct App {
     left_tap: Tap,
     middle_tap: Tap,
     saver_origin: Option<(f64, f64)>,
+    menu_seen: bool,
     check_t: Instant,
     covered: bool,
     /// Windows: kapanan masaüstü beklenirken son bakışta yerinde miydi (bkz. `follow_desktop`)?
@@ -1287,7 +1236,7 @@ fn relaunch_args(mode: Mode) -> Vec<String> {
 
 fn pictures_path() -> std::path::PathBuf {
     let t = sys::local_time();
-    let name = format!("pc-aquarium-{:04}{:02}{:02}-{:02}{:02}{:02}.png", t.0, t.1, t.2, t.3, t.4, t.5);
+    let name = format!("wazuh-aquarium-{:04}{:02}{:02}-{:02}{:02}{:02}.png", t.0, t.1, t.2, t.3, t.4, t.5);
     #[cfg(windows)]
     let home = std::env::var_os("USERPROFILE");
     #[cfg(not(windows))]
@@ -1296,7 +1245,7 @@ fn pictures_path() -> std::path::PathBuf {
     // Linux'ta Resimler klasörünün adı masaüstünün diline göre değişir.
     #[cfg(target_os = "linux")]
     let pictures = sys::linux::pictures_dir().or(pictures);
-    let dir = pictures.map(|p| p.join("PC Aquarium")).unwrap_or_else(|| std::path::PathBuf::from("."));
+    let dir = pictures.map(|p| p.join("Wazuh Aquarium")).unwrap_or_else(|| std::path::PathBuf::from("."));
     let _ = std::fs::create_dir_all(&dir);
     dir.join(name)
 }
@@ -1329,6 +1278,7 @@ impl App {
             left_tap: Tap::default(),
             middle_tap: Tap::default(),
             saver_origin: None,
+            menu_seen: false,
             check_t: now,
             covered: false,
             #[cfg(windows)]
@@ -1364,7 +1314,7 @@ impl App {
     /// Verilen kipte pencereyi (ve ilk seferde çizim çekirdeğini) açar.
     fn open(&mut self, el: &ActiveEventLoop, mode: Mode) -> Result<(), String> {
         let icon = Icon::from_rgba(sys::icon_rgba(64), 64, 64).ok();
-        let mut attrs = Window::default_attributes().with_title("PC Aquarium").with_window_icon(icon);
+        let mut attrs = Window::default_attributes().with_title("Wazuh Aquarium").with_window_icon(icon);
         if self.cli.exit_after.is_some() {
             // Süreli sınama çalıştırması: kullanıcının üzerinde çalıştığı pencereden odağı alma.
             attrs = attrs.with_active(false);
@@ -1373,8 +1323,8 @@ impl App {
         // bununla eşleştirir.
         #[cfg(target_os = "linux")]
         {
-            attrs = WindowAttributesExtX11::with_name(attrs, "pc-aquarium", "pc-aquarium");
-            attrs = WindowAttributesExtWayland::with_name(attrs, "pc-aquarium", "pc-aquarium");
+            attrs = WindowAttributesExtX11::with_name(attrs, "wazuh-aquarium", "wazuh-aquarium");
+            attrs = WindowAttributesExtWayland::with_name(attrs, "wazuh-aquarium", "wazuh-aquarium");
             self.report_screens(el);
         }
         // Duvar kâğıdının yerleşimi (Linux'ta pencere açılmadan önce belirlenir).
@@ -1391,7 +1341,16 @@ impl App {
                 }
                 .with_min_inner_size(LogicalSize::new(480.0, 270.0));
             }
-            Mode::Fullscreen | Mode::Saver => attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(self.monitor_for(el)))),
+            Mode::Fullscreen | Mode::Saver => {
+                let monitor = self.monitor_for(el).or_else(|| el.available_monitors().next());
+                // The screensaver covers the screen from its first frame, even if the window manager
+                // is slow to make it full screen or refuses to.
+                #[cfg(target_os = "linux")]
+                if let (Mode::Saver, Some(m)) = (mode, &monitor) {
+                    attrs = attrs.with_decorations(false).with_position(m.position()).with_inner_size(m.size());
+                }
+                attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(monitor)));
+            }
             Mode::Wallpaper => {
                 // Seçime göre tek ekran ya da bütün ekranları kaplayan en küçük dikdörtgen.
                 let layout = sys::screens::layout(&sys::screens::list(), self.screen).ok_or_else(|| sys::tr("Ekran bulunamadı.", "No screen was found.").to_string())?;
@@ -1475,7 +1434,7 @@ impl App {
             // and crop-blit the unified aquarium canvas onto each screen.
             for part in &parts[1..] {
                 let extra_attrs = Window::default_attributes()
-                    .with_title("PC Aquarium")
+                    .with_title("Wazuh Aquarium")
                     .with_window_icon(Icon::from_rgba(sys::icon_rgba(64), 64, 64).ok())
                     .with_decorations(false)
                     .with_has_shadow(false)
@@ -1553,6 +1512,19 @@ impl App {
         core.resize(canvas_w, canvas_h);
         core.ui_scale = ui_scale;
         core.wallpaper = mode == Mode::Wallpaper;
+        core.menu_shown = matches!(mode, Mode::Window | Mode::Fullscreen);
+        if core.menu_shown && !self.menu_seen {
+            self.menu_seen = true;
+            core.menu.open = true;
+            core.hud.help = 0.0;
+            #[cfg(target_os = "linux")]
+            {
+                core.menu.desktop_delay = sys::linux::saver::desktop_delay();
+            }
+        }
+        if mode == Mode::Saver {
+            core.hud.help = 0.0;
+        }
         core.hud_area = hud_area;
         core.cursor = None;
         if mode == Mode::Wallpaper {
@@ -1658,10 +1630,16 @@ impl App {
         }
     }
 
+    fn toggle_menu(&mut self) {
+        if let Some(core) = &mut self.core {
+            core.menu.open = !core.menu.open;
+        }
+    }
+
     /// Kalıcı ayarlar: bir sonraki açılışta da aynı görünüm.
     fn save_settings(&self) {
         if let Some(core) = &self.core {
-            Settings { labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
+            Settings { labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen, ..core.settings.clone() }.save();
         }
     }
 
@@ -1879,6 +1857,19 @@ impl App {
             }
         }
         self.sync_flags();
+    }
+
+    /// Ends the screensaver. If the idle watcher started it, the screen is locked first, while the
+    /// aquarium still covers the desktop. A touch within the first seconds only means "not yet".
+    fn leave(&mut self, el: &ActiveEventLoop) {
+        if el.exiting() {
+            return; // more movements of the same touch
+        }
+        #[cfg(target_os = "linux")]
+        if self.cli.from_watch && self.started.elapsed() > Duration::from_secs(10) {
+            sys::linux::saver::lock(&Settings::load());
+        }
+        el.exit();
     }
 
     fn screenshot(&mut self) {
@@ -2387,7 +2378,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
         }
-        if self.mode != Mode::Saver && self.tray.is_none() {
+        if self.mode == Mode::Wallpaper && self.tray.is_none() {
             let proxy = self.proxy.clone();
             self.tray = Tray::spawn(
                 self.tray_flags.clone(),
@@ -2474,10 +2465,13 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::CursorMoved { position, .. } => {
                 if saver {
                     // Ekran koruyucu: fare belirgin biçimde oynarsa kapan.
-                    let o = *self.saver_origin.get_or_insert((position.x, position.y));
-                    if (position.x - o.0).abs() + (position.y - o.1).abs() > 24.0 && self.started.elapsed() > Duration::from_millis(800) {
+                    let at = (position.x, position.y);
+                    #[cfg(target_os = "linux")]
+                    let at = if el.is_x11() { sys::linux::x11::pointer_on_desktop().unwrap_or(at) } else { at };
+                    let o = *self.saver_origin.get_or_insert(at);
+                    if (at.0 - o.0).abs() + (at.1 - o.1).abs() > 24.0 && self.started.elapsed() > Duration::from_millis(800) {
                         note!("ekran koruyucu: fare oynadı, kapanıyor ({:.1} sn)", "screensaver: the mouse moved, closing ({:.1} s)", self.started.elapsed().as_secs_f32());
-                        el.exit();
+                        self.leave(el);
                     }
                 } else if let Some(core) = &mut self.core {
                     core.cursor = Some((position.x as f32, position.y as f32));
@@ -2491,12 +2485,23 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } => {
                 if saver {
                     note!("ekran koruyucu: fareye basıldı, kapanıyor", "screensaver: a mouse button was pressed, closing");
-                    el.exit();
+                    self.leave(el);
                 } else if let Some(core) = &mut self.core {
                     if let Some((x, y)) = core.cursor {
                         match button {
-                            MouseButton::Left => core.click(x, y, false),
-                            MouseButton::Right | MouseButton::Middle => core.click(x, y, true),
+                            MouseButton::Left => match core.click(x, y, false) {
+                                Some(Action::Changed) => self.save_settings(),
+                                Some(Action::Preview) => {
+                                    #[cfg(target_os = "linux")]
+                                    if let Err(e) = sys::linux::saver::preview() {
+                                        core.hud.say(e);
+                                    }
+                                }
+                                None => {}
+                            },
+                            MouseButton::Right | MouseButton::Middle => {
+                                core.click(x, y, true);
+                            }
                             _ => {}
                         }
                     }
@@ -2506,7 +2511,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed && !event.repeat => {
                 if saver {
                     note!("ekran koruyucu: tuşa basıldı, kapanıyor", "screensaver: a key was pressed, closing");
-                    el.exit();
+                    self.leave(el);
                     return;
                 }
                 // Linux: duvar kâğıdı penceresi tıklanınca klavyeyi de alır. Tepsi simgesi görünüyorsa
@@ -2519,7 +2524,9 @@ impl ApplicationHandler<UserEvent> for App {
                 match event.logical_key.as_ref() {
                     Key::Named(NamedKey::Escape) => {
                         // Duvar kâğıdı penceresi yalnızca Linux'ta klavye alır: orada da Esc pencereye döner.
-                        if matches!(self.mode, Mode::Fullscreen | Mode::Wallpaper) {
+                        if self.core.as_ref().is_some_and(|c| c.menu_shown && c.menu.open) {
+                            self.toggle_menu();
+                        } else if matches!(self.mode, Mode::Fullscreen | Mode::Wallpaper) {
                             self.want = Some(Mode::Window);
                         } else {
                             el.exit();
@@ -2533,6 +2540,7 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                     Key::Character(c) => match c.to_lowercase().as_str() {
+                        "o" => self.toggle_menu(),
                         "l" => self.command(el, TrayCmd::Labels),
                         "h" => self.command(el, TrayCmd::Panel),
                         "t" => self.command(el, TrayCmd::TimeOfDay),
@@ -2550,8 +2558,6 @@ impl ApplicationHandler<UserEvent> for App {
                             }
                             self.command(el, TrayCmd::Screen(next.code()));
                         }
-                        // Dil: sıradaki dile geçer (Windows'un diline dönüş simge menüsündedir).
-                        "g" => self.command(el, TrayCmd::Language(lang::current().next().index() as u8 + 1)),
                         "q" => el.exit(),
                         "?" => {
                             if let Some(core) = &mut self.core {
@@ -2603,6 +2609,13 @@ impl ApplicationHandler<UserEvent> for App {
                 self.sync_flags();
                 let (rect, size) = self.win.as_ref().map(|w| (w.rect, (w.config.width, w.config.height))).unwrap_or_default();
                 tell!("EKRAN DEĞİŞTİ ({:.1}. sn): seçim {} | pencere {:?} | yüzey {}x{} | kip {:?}", "SCREEN CHANGED (at {:.1} s): choice {} | window {:?} | surface {}x{} | mode {:?}", t, applied.to_text(), rect, size.0, size.1, self.mode);
+            }
+        }
+        if self.mode == Mode::Saver && self.cli.from_watch && !el.exiting() {
+            let limit = self.core.as_ref().map(|c| c.settings.off_after).unwrap_or(0) as u64 * 60;
+            if limit > 0 && self.started.elapsed() > Duration::from_secs(limit) {
+                self.leave(el);
+                return;
             }
         }
         if let Some(limit) = self.cli.exit_after {

@@ -1,6 +1,10 @@
 //! Sistem verisi: çalışan programlar, ağ bağlantıları ve bunların anlık görüntüsü.
 
+// The original's process data. The status board does not use it; it is kept so that changes from
+// the original project still merge.
+#[allow(dead_code)]
 pub mod demo;
+#[allow(dead_code)]
 pub mod geo;
 #[cfg(windows)]
 mod gpu;
@@ -10,11 +14,14 @@ pub mod linux;
 #[cfg(target_os = "linux")]
 use linux::gpu;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 pub mod net;
+#[allow(dead_code)]
 pub mod procs;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub mod screens;
 pub mod settings;
+pub mod wazuh;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub mod tray;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -141,6 +148,10 @@ pub struct ProcEntry {
     pub countries: Vec<(u16, u32)>,
     /// Son örneklemeden beri açılan bağlantıların ülkeleri.
     pub fresh: Vec<u16>,
+    /// What this swimmer stands for on the status board.
+    pub role: wazuh::Role,
+    /// The species chosen for it; `None` picks one from the category.
+    pub species: Option<crate::fish::species::SpeciesId>,
 }
 
 impl ProcEntry {
@@ -234,6 +245,7 @@ pub struct Snapshot {
     pub mem_total_gb: f32,
     pub proc_count: u32,
     pub conn_count: u32,
+    pub board: Option<wazuh::Board>,
 }
 
 /// Ülke kodu: iki ASCII harf, (b0 << 8) | b1. 0 = bilinmiyor.
@@ -286,6 +298,14 @@ pub fn local_time() -> (u16, u16, u16, u16, u16, u16) {
 pub fn local_hour() -> f32 {
     let t = local_time();
     t.3 as f32 + t.4 as f32 / 60.0 + t.5 as f32 / 3600.0
+}
+
+/// Number of the local calendar day.
+pub fn local_day() -> i64 {
+    let t = local_time();
+    let (y, m) = (t.0 as i64 - (t.1 <= 2) as i64, t.1 as i64);
+    let days = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + t.2 as i64;
+    y * 365 + y / 4 - y / 100 + y / 400 + days
 }
 
 /// Uygulama simgesi: su mavisi bir daire içinde turuncu-beyaz bir balık (RGBA, düz alfa).
@@ -440,7 +460,7 @@ mod tests {
 
     #[test]
     fn titles_drop_the_exe_suffix_but_prefer_the_friendly_name() {
-        let mut e = ProcEntry { key: "x".into(), name: "postgres.EXE".into(), detail: String::new(), category: Category::Dev, school: false, mem_mb: 1.0, cpu: 0.0, procs: 1, pid: 1, conns: 0, countries: Vec::new(), fresh: Vec::new() };
+        let mut e = ProcEntry { key: "x".into(), name: "postgres.EXE".into(), detail: String::new(), category: Category::Dev, school: false, mem_mb: 1.0, cpu: 0.0, procs: 1, pid: 1, conns: 0, countries: Vec::new(), fresh: Vec::new(), role: Default::default(), species: None };
         assert_eq!(e.title(), "postgres");
         e.name = "System".into();
         assert_eq!(e.title(), "System");

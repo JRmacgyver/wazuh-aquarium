@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wazuh Aquarium screensaver
+Comment=Shows the aquarium when nobody is using the computer
+Exec=/opt/wazuh-aquarium/wazuh-aquarium --watch
+Icon=/opt/wazuh-aquarium/wazuh-aquarium.png
+Terminal=false
+NoDisplay=true
+OnlyShowIn=X-Cinnamon;
+X-GNOME-Autostart-Delay=20

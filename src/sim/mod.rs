@@ -6,14 +6,15 @@
 use crate::fish::species::{species, Species, SpeciesId, SwimMode, ALL_SPECIES};
 use crate::gfx::fishdraw::FishInstance;
 use crate::gfx::renderer::BubbleInstance;
-use crate::scene::env::{floor_height, Obstacle};
+use crate::scene::env::{floor_height, Obstacle, Vent};
 use crate::scene::{Camera, CAM_Z, SURFACE_Y};
+use crate::sys::wazuh::Mood;
 use crate::sys::{Category, ProcEntry, Snapshot};
 use crate::util::*;
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
 
-pub const MAX_BUBBLES: usize = 420;
+pub const MAX_BUBBLES: usize = 900;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
@@ -60,13 +61,14 @@ pub struct Fish {
     flee_from: Vec3,
     pending_flags: Vec<u16>,
     pub school: bool,
+    /// 0 = lively colours, 1 = grey (offline).
+    dim: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BubbleKind {
     Flag,
     Plain,
-    Food,
 }
 
 pub struct Bubble {
@@ -77,6 +79,7 @@ pub struct Bubble {
     pub age: f32,
     pub life: f32,
     pub phase: f32,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub kind: BubbleKind,
     pub pop: f32,
 }
@@ -108,7 +111,14 @@ pub struct World {
     view: Camera,
     school_goal: Vec3,
     school_timer: f32,
-    vent_timer: f32,
+    vents: Vec<Vent>,
+    /// A burst of air: (which vent, seconds left).
+    burst: Option<(usize, f32)>,
+    burst_timer: f32,
+    /// 0 few, 1 normal, 2 many bubbles from the ground.
+    pub bubbliness: usize,
+    /// Glowing jellyfish in the background (decoration).
+    drifters: usize,
     first_snapshot: bool,
     /// Yumuşatılmış sistem yükü: akıntı ve bulanıklık bunlardan türetilir.
     pub cpu_smooth: f32,
@@ -218,11 +228,24 @@ impl World {
             view: Camera::new(aspect, 0.0),
             school_goal: Vec3::new(0.0, 2.0, -3.0),
             school_timer: 0.0,
-            vent_timer: 1.0,
+            vents: Vec::new(),
+            burst: None,
+            burst_timer: 9.0,
+            bubbliness: 1,
+            drifters: 0,
             first_snapshot: true,
             cpu_smooth: 10.0,
             mem_smooth: 0.5,
         }
+    }
+
+    /// Moves the inhabitants to another background.
+    pub fn set_scenery(&mut self, obstacles: Vec<Obstacle>, anemone: Vec3, vents: Vec<Vent>, drifters: usize) {
+        self.obstacles = obstacles;
+        self.anemone = anemone;
+        self.vents = vents;
+        self.drifters = drifters;
+        self.burst = None;
     }
 
     pub fn set_aspect(&mut self, aspect: f32) {
@@ -277,7 +300,7 @@ impl World {
 
     fn spawn(&mut self, info: ProcEntry, entering: bool) {
         // Sürüye katılan her program sardalyadır; ötekiler ailesine göre tür alır.
-        let sid = if info.school { SpeciesId::Sardine } else { species_for(info.category, &info.name, info.mem_mb) };
+        let sid = if info.school { SpeciesId::Sardine } else { info.species.unwrap_or_else(|| species_for(info.category, &info.name, info.mem_mb)) };
         let si = sid.index();
         let seed = (hash_str(&info.key) & 0xffff_ffff) as u32;
         let tlen = target_len(&self.species[si], info.mem_mb);
@@ -333,6 +356,7 @@ impl World {
             flee_from: Vec3::ZERO,
             pending_flags: Vec::new(),
             school,
+            dim: 0.0,
         });
     }
 
@@ -360,7 +384,11 @@ impl World {
                     if let Some(f) = self.fish.iter_mut().find(|f| f.id == id) {
                         // Tür yalnızca doğarken seçilseydi, küçükken açılıp sonradan büyüyen program
                         // hiç balina olamazdı. Sürü üyeleri sardalya kalır.
-                        let now = if f.school { f.species } else { species_now(f.species, e.category, &e.name, e.mem_mb) };
+                        let now = if f.school { f.species } else { e.species.unwrap_or_else(|| species_now(f.species, e.category, &e.name, e.mem_mb)) };
+                        // Went offline or came back: head for the new depth at once.
+                        if (f.info.role.mood() == Mood::Dim) != (e.role.mood() == Mood::Dim) {
+                            f.goal_timer = 0.0;
+                        }
                         if now != f.species {
                             f.species = now;
                             let beh = &self.species[now.index()].beh;
@@ -398,24 +426,6 @@ impl World {
         self.snapshot = snap;
     }
 
-    /// Yem at: tıklanan noktaya birkaç tane serpilir.
-    pub fn feed(&mut self, at: Vec3) {
-        for _ in 0..6 {
-            let o = self.rng.in_sphere() * 0.45;
-            self.bubbles.push(Bubble {
-                pos: at + o,
-                vel: Vec3::new(self.rng.sym() * 0.15, -self.rng.range(0.35, 0.6), self.rng.sym() * 0.1),
-                r: self.rng.range(0.05, 0.085),
-                cell: -1,
-                age: 0.0,
-                life: 40.0,
-                phase: self.rng.range(0.0, TAU),
-                kind: BubbleKind::Food,
-                pop: 0.0,
-            });
-        }
-    }
-
     /// Ürküt: noktanın yakınındaki balıklar hızla kaçışır.
     pub fn startle(&mut self, at: Vec3, radius: f32) {
         for f in &mut self.fish {
@@ -430,6 +440,12 @@ impl World {
             let r = self.rng.range(0.03, 0.08);
             self.plain_bubble(at + o, r);
         }
+    }
+
+    /// Bubbles that come from the ground of the background; for tests.
+    #[cfg(test)]
+    fn plain_bubbles(&self) -> usize {
+        self.bubbles.iter().filter(|b| b.kind == BubbleKind::Plain).count()
     }
 
     fn plain_bubble(&mut self, pos: Vec3, r: f32) {
@@ -475,7 +491,6 @@ impl World {
         let n = self.fish.len();
         // (istenen yön, istenen hız, dönüş çarpanı)
         let mut steer: Vec<(Vec3, f32, f32)> = Vec::with_capacity(n);
-        let food: Vec<(usize, Vec3)> = self.bubbles.iter().enumerate().filter(|(_, b)| b.kind == BubbleKind::Food && b.pop == 0.0).map(|(i, b)| (i, b.pos)).collect();
         for i in 0..n {
             let f = &self.fish[i];
             let sp = &self.species[f.species.index()];
@@ -484,27 +499,12 @@ impl World {
             // yüzen balık (özellikle balina) karanlık bir top gibi görünürdü.
             let to_goal = f.goal - f.pos;
             let mut dir = Vec3::new(to_goal.x, to_goal.y, to_goal.z * 0.6).normalize_or_zero();
-            let mut speed_k = 1.0;
+            let mut speed_k = 1.0f32;
 
             if f.state == State::Leaving {
                 let side = if f.pos.x >= 0.0 { 1.0 } else { -1.0 };
                 steer.push((Vec3::new(side, 0.05, -0.1).normalize(), beh.speed_max * f.len * 1.5, 1.5));
                 continue;
-            }
-
-            // Yem: en yakın taneye yönel.
-            if f.len < 5.0 && f.burst <= 0.0 {
-                let mut best: Option<(f32, Vec3)> = None;
-                for (_, p) in &food {
-                    let d = p.distance(f.pos);
-                    if d < 11.0 && best.map(|b| d < b.0).unwrap_or(true) {
-                        best = Some((d, *p));
-                    }
-                }
-                if let Some((d, p)) = best {
-                    dir = (p - (f.pos + f.fwd * f.len * 0.45)).normalize_or_zero();
-                    speed_k = 1.6 + 0.8 * (1.0 - d / 11.0);
-                }
             }
 
             let mut push = Vec3::ZERO;
@@ -620,7 +620,7 @@ impl World {
             dir = Vec3::new(dir.x / horiz * pitch.cos(), pitch.sin(), dir.z / horiz * pitch.cos());
 
             let vary = 0.82 + 0.36 * vnoise2(t * 0.13 + (f.seed & 1023) as f32, 3.7, f.seed);
-            let cruise = lerp(beh.speed_idle, beh.speed_max, f.activity) * f.len * vary;
+            let cruise = lerp(beh.speed_idle, beh.speed_max, f.activity) * f.len * vary * (1.0 - 0.6 * f.dim);
             let cap = beh.speed_max * f.len * 1.25;
             steer.push((dir, (cruise * speed_k).min(cap.max(cruise)), 1.0 + 0.6 * edge.min(1.0)));
         }
@@ -637,6 +637,7 @@ impl World {
             f.age += dt;
             f.burst = (f.burst - dt).max(0.0);
             f.glow = (f.glow - dt).max(0.0);
+            f.dim = lerp(f.dim, if f.info.role.mood() == Mood::Dim { 1.0 } else { 0.0 }, damp(0.8, dt));
             f.len = lerp(f.len, f.target_len, damp(0.6, dt));
 
             // Dönüş hızı boyla ters orantılıdır: küçük balık kıvrak, balina ağırdır.
@@ -754,8 +755,19 @@ impl World {
                         f.bubble_timer = (9.0 / (total as f32).sqrt().max(1.0)).clamp(2.2, 9.0) * (0.7 + 0.6 * hash2(f.id as i32, (t * 10.0) as i32, 5));
                     }
                 }
+                // The diver breathes out.
+                if f.species == SpeciesId::Diver {
+                    f.exhaust_timer -= dt;
+                    if f.exhaust_timer <= 0.0 {
+                        f.exhaust_timer = 3.2;
+                        for k in 0..5 {
+                            let o = Vec3::new(0.05 * k as f32, 0.09 * k as f32, 0.04 * (k % 3) as f32);
+                            exhaust.push((f.pos + f.fwd * f.len * 0.43 + o, 0.04 + 0.012 * (k % 3) as f32));
+                        }
+                    }
+                }
                 // İşlemciyi yoran program "soluk soluğa" kalır: solungaçlardan küçük kabarcıklar.
-                if f.activity > 0.5 {
+                if f.activity > 0.5 && f.info.role == crate::sys::wazuh::Role::Program {
                     f.exhaust_timer -= dt * (f.activity - 0.3) * 3.0;
                     if f.exhaust_timer <= 0.0 {
                         f.exhaust_timer = 0.35;
@@ -790,7 +802,10 @@ impl World {
                     best = Some((score, g));
                 }
             }
-            let g = best.map(|b| b.1).unwrap_or(pos);
+            let mut g = best.map(|b| b.1).unwrap_or(pos);
+            if self.fish[i].info.role.mood() == Mood::Dim {
+                g.y = floor_height(g.x, g.z) + 0.6 + len * 0.3;
+            }
             let wait = self.rng.range(8.0, 19.0);
             let f = &mut self.fish[i];
             f.goal = g;
@@ -821,61 +836,51 @@ impl World {
         });
 
         // Kumdan sızan hava kabarcıkları.
-        self.vent_timer -= dt;
-        if self.vent_timer <= 0.0 {
-            self.vent_timer = self.rng.range(0.12, 0.6);
-            let vents = [Vec3::new(-6.2, 0.0, -7.0), Vec3::new(8.6, 0.0, -9.5), Vec3::new(1.0, 0.0, -13.0)];
-            let v = vents[self.rng.below(vents.len())];
-            let p = Vec3::new(v.x + self.rng.sym() * 0.15, floor_height(v.x, v.z) + 0.05, v.z + self.rng.sym() * 0.15);
-            let r = self.rng.range(0.02, 0.06);
-            self.plain_bubble(p, r);
+        // Every vent breathes in its own rhythm; now and then one lets go of a great swarm.
+        let amount = [0.5, 1.6, 3.2][self.bubbliness.min(2)];
+        self.burst_timer -= dt;
+        if self.burst_timer <= 0.0 && !self.vents.is_empty() {
+            self.burst_timer = self.rng.range(22.0, 48.0) / amount;
+            self.burst = Some((self.rng.below(self.vents.len()), 2.4));
         }
+        for i in 0..self.vents.len() {
+            let v = self.vents[i];
+            let breath = smoothstep(-0.35, 0.6, (t * (0.21 + 0.037 * i as f32) + i as f32 * 1.9).sin());
+            let swarm = matches!(self.burst, Some((k, _)) if k == i);
+            let (mut due, spread, big) = if swarm { (42.0 * dt, v.spread + 0.35, v.r * 1.9) } else { (v.rate * breath * amount * dt, v.spread, v.r) };
+            while due > 0.0 {
+                if self.rng.chance(due.min(1.0)) {
+                    let p = v.pos + Vec3::new(self.rng.sym() * spread, self.rng.f32() * 0.12, self.rng.sym() * spread);
+                    // Many small ones, few large ones.
+                    let k = self.rng.f32();
+                    self.plain_bubble(p, lerp(0.055, big * 3.0, k * k));
+                }
+                due -= 1.0;
+            }
+        }
+        self.burst = self.burst.map(|(i, left)| (i, left - dt)).filter(|b| b.1 > 0.0);
 
         // --- Baloncuklar ve yem -------------------------------------------------------
         let current = self.current();
-        let mut eaten: Vec<usize> = Vec::new();
-        for (bi, b) in self.bubbles.iter_mut().enumerate() {
+        for b in &mut self.bubbles {
             b.age += dt;
             if b.pop > 0.0 {
                 b.pop += dt * 6.0;
                 continue;
             }
-            match b.kind {
-                BubbleKind::Food => {
-                    b.vel.x = lerp(b.vel.x, current * 0.25 + (t * 1.3 + b.phase).sin() * 0.1, damp(1.0, dt));
-                    let floor = floor_height(b.pos.x, b.pos.z) + b.r;
-                    if b.pos.y > floor {
-                        b.pos += b.vel * dt;
-                    } else {
-                        b.pos.y = floor;
-                        b.life = b.life.min(b.age + 7.0);
-                    }
-                    for f in &self.fish {
-                        if f.len < 5.0 && (f.pos + f.fwd * f.len * 0.46).distance(b.pos) < 0.12 + f.len * 0.1 {
-                            eaten.push(bi);
-                            break;
-                        }
-                    }
-                }
-                _ => {
-                    // Büyük kabarcık hızlı yükselir; yükselirken sağa sola yalpalar.
-                    let rise = 0.75 + b.r * 2.6;
-                    b.vel.y = lerp(b.vel.y, rise, damp(2.5, dt));
-                    let wob = b.r.min(0.25) * 1.6;
-                    b.vel.x = (t * 2.3 + b.phase).sin() * wob + current * 0.35;
-                    b.vel.z = (t * 1.9 + b.phase * 1.7).cos() * wob * 0.5;
-                    b.pos += b.vel * dt;
-                    if b.pos.y > SURFACE_Y - b.r * 0.6 {
-                        b.pop = 0.001;
-                    }
-                }
+            // Büyük kabarcık hızlı yükselir; yükselirken sağa sola yalpalar.
+            let rise = 0.75 + b.r * 2.6;
+            b.vel.y = lerp(b.vel.y, rise, damp(2.5, dt));
+            let wob = b.r.min(0.25) * 1.6;
+            b.vel.x = (t * 2.3 + b.phase).sin() * wob + current * 0.35;
+            b.vel.z = (t * 1.9 + b.phase * 1.7).cos() * wob * 0.5;
+            b.pos += b.vel * dt;
+            if b.pos.y > SURFACE_Y - b.r * 0.6 {
+                b.pop = 0.001;
             }
             if b.age > b.life {
                 b.pop = b.pop.max(0.001);
             }
-        }
-        for bi in eaten {
-            self.bubbles[bi].pop = 0.5;
         }
         self.bubbles.retain(|b| b.pop < 1.0);
     }
@@ -928,9 +933,23 @@ impl World {
             let sp = &self.species[f.species.index()];
             // Balina ve vatoz dönerken gövdelerini daha az büker.
             let bend = if sp.swim.mode == SwimMode::Lateral { f.bend } else { f.bend * 0.5 };
-            lists[f.species.index()].push(FishInstance::new(f.pos, f.fwd, up, f.len, [f.phase, f.effort, bend, f.pect], [f.tint[0], f.tint[1], f.tint[2], f.hover]));
+            lists[f.species.index()].push(FishInstance::new(f.pos, f.fwd, up, f.len, [f.phase, f.effort, bend, f.pect], [f.tint[0], f.tint[1], f.tint[2], self.look(f)]));
         }
         lists
+    }
+
+    /// The fourth tint value, read by fish.wgsl: 0..1 pointed at, 2..3 critical, 4..5 high alert,
+    /// below zero grey.
+    fn look(&self, f: &Fish) -> f32 {
+        if f.hover > 0.02 {
+            return f.hover;
+        }
+        let pulse = 0.65 + 0.35 * (self.time * 2.6 + (f.seed & 7) as f32).sin();
+        match f.info.role.mood() {
+            Mood::Red => 2.0 + pulse,
+            Mood::Amber => 4.0 + pulse,
+            _ => -f.dim,
+        }
     }
 
     // Balıklardan ayrı tek bir denizanası. Konum çanın merkezidir.
@@ -958,9 +977,19 @@ impl World {
             .map(|b| {
                 let fade_in = smoothstep(0.0, 0.25, b.age);
                 let (r, alpha) = if b.pop > 0.0 { (b.r * (1.0 + 0.5 * b.pop), (1.0 - b.pop).max(0.0)) } else { (b.r * (0.5 + 0.5 * fade_in), 1.0) };
-                BubbleInstance { pos_r: [b.pos.x, b.pos.y, b.pos.z, r], par: [b.cell as f32, alpha, b.phase, if b.kind == BubbleKind::Food { 1.0 } else { 0.0 }] }
+                BubbleInstance { pos_r: [b.pos.x, b.pos.y, b.pos.z, r], par: [b.cell as f32, alpha, b.phase, 0.0] }
             })
             .collect();
+        for i in 0..self.drifters {
+            // Slow rounds through the dark behind the fish.
+            let (k, t) = (i as f32, self.time);
+            let z = -9.0 - 3.5 * k;
+            let (hw, _) = self.view.half_extent(z);
+            let x = hw * 0.8 * (t * (0.017 + 0.004 * k) + k * 2.2 + 0.6).sin();
+            let y = 1.6 + 0.9 * k + 1.3 * (t * 0.05 + k * 1.7).sin();
+            let fade = 0.62 - 0.1 * k;
+            instances.push(BubbleInstance { pos_r: [x, y, z, 1.05 - 0.1 * k], par: [-3.0, 0.35 + 0.2 * k, (t * 1.05 + k * 2.0) % TAU, 2.0 + fade] });
+        }
         if let Some((pos, r)) = self.jelly() {
             instances.push(BubbleInstance {
                 pos_r: [pos.x, pos.y, pos.z, r],
@@ -1005,7 +1034,7 @@ mod tests {
     use crate::sys::demo::Demo;
 
     fn entry(key: &str, cat: Category, mem_mb: f32, cpu: f32) -> ProcEntry {
-        ProcEntry { key: key.to_string(), name: format!("{key}.exe"), detail: String::new(), category: cat, school: false, mem_mb, cpu, procs: 1, pid: 1, conns: 0, countries: Vec::new(), fresh: Vec::new() }
+        ProcEntry { key: key.to_string(), name: format!("{key}.exe"), detail: String::new(), category: cat, school: false, mem_mb, cpu, procs: 1, pid: 1, conns: 0, countries: Vec::new(), fresh: Vec::new(), role: Default::default(), species: None }
     }
 
     fn snapshot(entries: Vec<ProcEntry>) -> Snapshot {
@@ -1107,7 +1136,7 @@ mod tests {
 
     #[test]
     fn fish_stay_inside_the_tank_and_never_loop() {
-        let scenery = crate::scene::env::build(7);
+        let scenery = crate::scene::env::build(7, crate::scene::place::Place::Reef);
         let mut world = World::new(11, 16.0 / 9.0, scenery.obstacles.clone(), scenery.anemone);
         let mut demo = Demo::new(11);
         let mut worst = (0.0f32, String::new());
@@ -1151,7 +1180,7 @@ mod tests {
             reversals: u32,
             jump: f32,
         }
-        let scenery = crate::scene::env::build(7);
+        let scenery = crate::scene::env::build(7, crate::scene::place::Place::Reef);
         let mut world = World::new(11, 16.0 / 9.0, scenery.obstacles.clone(), scenery.anemone);
         let mut demo = Demo::new(11);
         let mut tracks: std::collections::HashMap<String, Track> = std::collections::HashMap::new();
@@ -1306,5 +1335,26 @@ mod tests {
         }
         assert!(world.bubbles.len() < 40, "baloncuklar birikiyor: {}", world.bubbles.len());
         assert!(world.bubbles.iter().all(|b| b.pos.y <= SURFACE_Y + 0.1));
+    }
+
+    #[test]
+    fn every_background_suits_the_fish_and_the_setting_decides_the_bubbles() {
+        for place in crate::scene::place::ALL_PLACES {
+            let sc = crate::scene::env::build(7, place);
+            let mut counts = Vec::new();
+            for bubbliness in 0..3 {
+                let mut w = World::new(5, 16.0 / 9.0, Vec::new(), sc.anemone);
+                w.set_scenery(sc.obstacles.clone(), sc.anemone, sc.vents.clone(), place.drifters());
+                w.bubbliness = bubbliness;
+                let mut sum = 0;
+                for step in 0..1800 {
+                    w.update(1.0 / 30.0, &mut |_| 0);
+                    sum += if step >= 600 { w.plain_bubbles() } else { 0 };
+                }
+                assert!(w.bubbles.len() <= MAX_BUBBLES && w.bubbles.iter().all(|b| b.pos.is_finite()), "{place:?}");
+                counts.push(sum / 1200);
+            }
+            assert!(counts[0] > 8 && counts[1] > counts[0] && counts[2] > counts[1], "{place:?}: {counts:?}");
+        }
     }
 }

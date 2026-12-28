@@ -1,13 +1,14 @@
 [package]
-name = "pc-aquarium"
-version = "0.3.1"
+name = "wazuh-aquarium"
+version = "1.0.0"
 edition = "2021"
-description = "PC Aquarium: every running program is a fish"
+description = "Wazuh Aquarium: a live screensaver where every agent is a fish"
 readme = "README.md"
 license = "MIT"
-keywords = ["aquarium", "wallpaper", "wgpu", "windows", "macos", "linux", "system-monitor"]
+repository = "https://github.com/JRmacgyver/wazuh-aquarium"
+keywords = ["aquarium", "screensaver", "wazuh", "wgpu", "linux"]
 categories = ["visualization", "graphics"]
-default-run = "pc-aquarium"
+default-run = "wazuh-aquarium"
 
 [dependencies]
 wgpu = "24"
@@ -55,7 +56,7 @@ cc = "1"
 # ("composite", x11rb'nin aynı sürümünde X'in Composite eklentisinin kodunu da açar.)
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-x11rb = { version = "0.13", default-features = false, features = ["randr", "composite"] }
+x11rb = { version = "0.13", default-features = false, features = ["randr", "composite", "screensaver"] }
 
 # Geliştirme derlemesinde de akıcı çalışsın diye bağımlılıklar optimize edilir.
 [profile.dev]

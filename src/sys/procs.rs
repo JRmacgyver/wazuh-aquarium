@@ -601,7 +601,7 @@ impl Sampler {
             // ve küçük olanların her biri sürüde bir balıktır, kendi adıyla.
             if p.service && mem_mb < SERVICE_SOLO_MB && categorize(&stem(&p.name)) == Category::Other {
                 let (conns, countries, fresh) = net_of(&[p.pid]);
-                school.push(ProcEntry { key: format!("{}#{}", p.name, p.pid), name: p.name, detail: String::new(), category: Category::SystemHost, school: true, mem_mb, cpu: p.cpu, procs: 1, pid: p.pid, conns, countries, fresh });
+                school.push(ProcEntry { key: format!("{}#{}", p.name, p.pid), name: p.name, detail: String::new(), category: Category::SystemHost, school: true, mem_mb, cpu: p.cpu, procs: 1, pid: p.pid, conns, countries, fresh, role: Default::default(), species: None });
                 continue;
             }
             record_group(&mut groups, p.pid, p.name, p.mem, p.cpu);
@@ -639,6 +639,8 @@ impl Sampler {
                         conns,
                         countries,
                         fresh,
+                        role: Default::default(),
+                        species: None,
                     });
                     continue;
                 }
@@ -661,7 +663,7 @@ impl Sampler {
             .map(|(key, g)| {
                 let (conns, countries, fresh) = net_of(&g.pids);
                 let detail = friendly(&key).map(|n| n.get(lang)).unwrap_or("").to_string();
-                let entry = ProcEntry { category: categorize(&key), key, name: g.name, detail, school: false, mem_mb: g.mem as f32 / 1048576.0, cpu: g.cpu, procs: g.procs, pid: g.top_pid, conns, countries, fresh };
+                let entry = ProcEntry { category: categorize(&key), key, name: g.name, detail, school: false, mem_mb: g.mem as f32 / 1048576.0, cpu: g.cpu, procs: g.procs, pid: g.top_pid, conns, countries, fresh, role: Default::default(), species: None };
                 #[cfg(any(windows, target_os = "linux"))]
                 if let Some(data) = &mut gpu {
                     data.program(&entry, &g.pids);
@@ -713,6 +715,7 @@ impl Sampler {
             mem_total_gb: self.sys.total_memory() as f32 / 1073741824.0,
             proc_count,
             conn_count,
+            board: None,
         }
     }
 }

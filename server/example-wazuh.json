@@ -1,0 +1,13 @@
+{
+  "host": "wazuh",
+  "port": 8787,
+  "allow": ["192.168.1.50"],
+  "wazuh": true,
+  "indexer": "wazuh-indexer",
+  "jobs": [
+    ["apt-daily.service", "Update check", "mermaid"],
+    ["apt-daily-upgrade.service", "Security updates", "mermaid"],
+    ["logrotate.service", "Log cleanup", "turtle"],
+    ["dpkg-db-backup.service", "Package list backup", "diver"]
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "host": "fileserver",
+  "port": 8787,
+  "allow": ["192.168.1.50"],
+  "jobs": [
+    ["my-backup.service", "Nightly backup", "diver"],
+    ["apt-daily.service", "Update check", "mermaid"],
+    ["logrotate.service", "Log cleanup", "turtle"],
+    ["fstrim.service", "Disk cleanup", "turtle"]
+  ]
+}

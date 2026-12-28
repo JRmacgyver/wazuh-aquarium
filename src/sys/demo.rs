@@ -253,6 +253,8 @@ impl Demo {
                 conns,
                 countries: it.countries.clone(),
                 fresh,
+                role: Default::default(),
+                species: None,
             });
         }
         self.seq += 1;
@@ -273,7 +275,7 @@ impl Demo {
             programs,
         };
         let traffic = super::Traffic { down: 3.2e6 + 2.9e6 * wave, up: 240000.0 + 200000.0 * (self.time * 0.4).cos() };
-        Snapshot { entries, cpu_total: cpu_total.min(100.0), mem_used_gb: mem_total / 1024.0, mem_total_gb: 48.0, proc_count: procs, conn_count: conns_total, gpu: Some(gpu), traffic: Some(traffic) }
+        Snapshot { entries, cpu_total: cpu_total.min(100.0), mem_used_gb: mem_total / 1024.0, mem_total_gb: 48.0, proc_count: procs, conn_count: conns_total, gpu: Some(gpu), traffic: Some(traffic), board: None }
     }
 }
 

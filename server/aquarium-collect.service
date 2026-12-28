@@ -1,0 +1,26 @@
+[Unit]
+Description=Collect status for the Wazuh aquarium (read-only)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/aquarium-feed/aquarium_feed.py collect /opt/aquarium-feed/config.json /run/aquarium-feed/status
+RuntimeDirectory=aquarium-feed
+Restart=always
+RestartSec=10
+Nice=10
+MemoryMax=128M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
