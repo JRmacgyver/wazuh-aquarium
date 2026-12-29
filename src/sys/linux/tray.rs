@@ -10,8 +10,9 @@
 
 use super::dbus::{self, Bus, Message, Writer};
 use crate::lang::{self, Lang, Msg};
+use crate::scene::place::ALL_PLACES;
 use crate::sys::screens::{self, Choice, Screen};
-use crate::sys::tray::{command_for, TrayCmd, F_AUTOSTART, F_DEMO, F_LANG_SHIFT, F_PANEL, F_SCREEN_SHIFT, F_WALLPAPER, LANG_ID, SCREEN_ID};
+use crate::sys::tray::{command_for, TrayCmd, F_AUTOSTART, F_DEMO, F_LANG_SHIFT, F_PANEL, F_SCENE_SHIFT, F_SCREEN_SHIFT, F_WALLPAPER, LANG_ID, SCENE_ID, SCREEN_ID};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,6 +28,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// Alt menü başlıklarının numaraları (komut numaralarıyla çakışmaz).
 const SCREEN_MENU: i32 = 50;
 const LANG_MENU: i32 = 60;
+const SCENE_MENU: i32 = 70;
 /// Ayırıcı çizgilerin numaraları bundan sonra başlar.
 const SEPARATOR: i32 = 900;
 
@@ -99,6 +101,12 @@ fn build_menu(flags: u32, lang: Lang, screens: &[Screen]) -> Item {
     root.children.push(Item::checked(4, t(Msg::MenuPanel), on(F_PANEL)));
     root.children.push(Item::new(3, t(Msg::MenuLabels)));
     root.children.push(Item::new(5, t(Msg::MenuTime)));
+    let chosen = ((flags >> F_SCENE_SHIFT) & 0xF) as usize;
+    let mut scenes = Item::new(SCENE_MENU, t(Msg::MenuScene));
+    for p in ALL_PLACES {
+        scenes.children.push(Item::radio(SCENE_ID as i32 + p.index() as i32, t(p.title()), p.index() == chosen));
+    }
+    root.children.push(scenes);
     root.children.push(Item::checked(6, t(Msg::MenuDemo), on(F_DEMO)));
     root.children.push(Item::new(7, t(Msg::MenuScreenshot)));
     root.children.push(Item::separator(SEPARATOR + 1));
@@ -649,7 +657,7 @@ mod tests {
         let menu = build_menu(F_WALLPAPER | F_DEMO | (2 << F_SCREEN_SHIFT), Lang::En, &two_screens());
         // Sıra: kipler, ekran, ayırıcı, görünüm, ayırıcı, dil, ayırıcı, açılış ve çıkış.
         let ids: Vec<i32> = menu.children.iter().map(|c| c.id).collect();
-        assert_eq!(ids, [1, 2, SCREEN_MENU, SEPARATOR, 4, 3, 5, 6, 7, SEPARATOR + 1, LANG_MENU, SEPARATOR + 2, 8, 9]);
+        assert_eq!(ids, [1, 2, SCREEN_MENU, SEPARATOR, 4, 3, 5, SCENE_MENU, 6, 7, SEPARATOR + 1, LANG_MENU, SEPARATOR + 2, 8, 9]);
         assert_eq!(menu.find(1).unwrap().check, Some(true));
         assert_eq!(menu.find(4).unwrap().check, Some(false));
         assert_eq!(menu.find(6).unwrap().check, Some(true));
@@ -658,6 +666,13 @@ mod tests {
         let screens = menu.find(SCREEN_MENU).unwrap();
         assert_eq!(labels(screens), ["Main screen (1920×1080)", "Screen 2, right (1920×1080)", "All screens (one wide aquarium)"]);
         assert_eq!(screens.children.iter().map(|c| c.check).collect::<Vec<_>>(), [Some(false), Some(true), Some(false)]);
+        // The backgrounds: without a choice the reef is marked.
+        let scenes = menu.find(SCENE_MENU).unwrap();
+        assert_eq!(labels(scenes), ["Coral reef", "Kelp forest", "Shipwreck", "Sunken temple", "Deep sea"]);
+        assert_eq!(scenes.children.iter().map(|c| c.check == Some(true)).collect::<Vec<_>>(), [true, false, false, false, false]);
+        assert_eq!(command_for(scenes.children[4].id, 2), Some(TrayCmd::Scene(4)));
+        let deep = build_menu(4 << F_SCENE_SHIFT, Lang::En, &two_screens());
+        assert_eq!(deep.find(SCENE_ID as i32 + 4).unwrap().check, Some(true));
         // Her öğenin numarası, tıklanınca doğru komuta dönüşür.
         assert_eq!(command_for(screens.children[2].id, 2), Some(TrayCmd::Screen(Choice::All.code())));
         // Numaralar tekrarsızdır: tepsi, öğeleri bunlarla ayırt eder.
@@ -735,7 +750,7 @@ mod tests {
         assert!(nodes.contains(&(SCREEN_MENU, "Ekran".to_string(), None, 3)));
         // "Hepsi" seçili: son seçenek işaretli.
         assert!(nodes.contains(&((SCREEN_ID + 3) as i32, "Bütün ekranlar (tek geniş akvaryum)".to_string(), Some(1), 0)));
-        assert_eq!(nodes.len(), 1 + menu.children.len() + 3 + lang::COUNT + 1);
+        assert_eq!(nodes.len(), 1 + menu.children.len() + 3 + ALL_PLACES.len() + lang::COUNT + 1);
         // Derinlik 1: yalnızca ilk düzey; alt menülerin içi gönderilmez.
         let mut w = Writer::new();
         write_node(&mut w, &menu, 1);

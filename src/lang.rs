@@ -236,6 +236,7 @@ texts! {
     TimeSunset: "Sunset", "Gün batımı", "Sonnenuntergang", "Coucher du soleil", "Atardecer", "Tramonto", "Pôr do sol", "Закат";
     TimeNight: "Night", "Gece", "Nacht", "Nuit", "Noche", "Notte", "Noite", "Ночь";
     TimeSystemClock: "Time: system clock", "Saat: bilgisayarın saati", "Zeit: Systemuhr", "Heure : horloge du système", "Hora: reloj del sistema", "Ora: orologio di sistema", "Hora: relógio do sistema", "Время: системные часы";
+    SceneIs: "Scenery: {}", "Manzara: {}", "Kulisse: {}", "Décor : {}", "Escenario: {}", "Scenario: {}", "Cenário: {}", "Декорации: {}";
     DemoData: "Demo data", "Demo verisi", "Demodaten", "Données de démonstration", "Datos de demostración", "Dati dimostrativi", "Dados de demonstração", "Демо-данные";
     RealProcesses: "Real processes", "Gerçek süreçler", "Echte Prozesse", "Processus réels", "Procesos reales", "Processi reali", "Processos reais", "Настоящие процессы";
     LanguageIs: "Language: {}", "Dil: {}", "Sprache: {}", "Langue : {}", "Idioma: {}", "Lingua: {}", "Idioma: {}", "Язык: {}";
@@ -264,12 +265,20 @@ texts! {
     MenuPanel: "Info panel", "Bilgi paneli", "Infopanel", "Panneau d'informations", "Panel de información", "Pannello informativo", "Painel de informações", "Информационная панель";
     MenuLabels: "Labels: big / all / off", "Etiketler: büyükler / hepsi / kapalı", "Namen: große / alle / aus", "Noms : gros / tous / masqués", "Nombres: grandes / todos / ocultos", "Nomi: grandi / tutti / nascosti", "Nomes: grandes / todos / ocultos", "Подписи: крупные / все / выкл.";
     MenuTime: "Time of day: auto / morning / noon / sunset / night", "Günün saati: otomatik / sabah / öğle / akşam / gece", "Tageszeit: automatisch / Morgen / Mittag / Abend / Nacht", "Moment de la journée : auto / matin / midi / soir / nuit", "Hora del día: auto / mañana / mediodía / atardecer / noche", "Ora del giorno: auto / mattina / mezzogiorno / tramonto / notte", "Hora do dia: auto / manhã / meio-dia / pôr do sol / noite", "Время суток: авто / утро / полдень / закат / ночь";
+    MenuScene: "Scenery", "Manzara", "Kulisse", "Décor", "Escenario", "Scenario", "Cenário", "Декорации";
     MenuDemo: "Demo data (hide your own programs)", "Demo verisi (kendi programlarını gizle)", "Demodaten (eigene Programme verbergen)", "Données de démo (masquer vos programmes)", "Datos de demostración (oculta tus programas)", "Dati dimostrativi (nasconde i tuoi programmi)", "Dados de demonstração (oculta seus programas)", "Демо-данные (скрыть свои программы)";
     MenuScreenshot: "Save a screenshot", "Ekran görüntüsü kaydet", "Screenshot speichern", "Enregistrer une capture d'écran", "Guardar una captura", "Salva uno screenshot", "Salvar uma captura de tela", "Сохранить снимок экрана";
     MenuLanguage: "Language", "Dil", "Sprache", "Langue", "Idioma", "Lingua", "Idioma", "Язык";
     MenuLanguageAuto: "Follow Windows", "Windows'un dili", "Wie Windows", "Celle de Windows", "El de Windows", "Quella di Windows", "O do Windows", "Как в Windows";
     MenuAutostart: "Start as wallpaper when Windows starts", "Windows açılınca duvar kâğıdı olarak başlat", "Mit Windows als Hintergrundbild starten", "Démarrer avec Windows comme fond d'écran", "Iniciar con Windows como fondo de pantalla", "Avvia con Windows come sfondo", "Iniciar com o Windows como papel de parede", "Запускать с Windows как обои";
     MenuQuit: "Quit", "Çıkış", "Beenden", "Quitter", "Salir", "Esci", "Sair", "Выход";
+
+    // --- backgrounds
+    PlaceReef: "Coral reef", "Mercan resifi", "Korallenriff", "Récif corallien", "Arrecife de coral", "Barriera corallina", "Recife de coral", "Коралловый риф";
+    PlaceKelp: "Kelp forest", "Kelp ormanı", "Kelpwald", "Forêt de kelp", "Bosque de kelp", "Foresta di kelp", "Floresta de kelp", "Лес водорослей";
+    PlaceWreck: "Shipwreck", "Gemi batığı", "Schiffswrack", "Épave", "Barco hundido", "Relitto", "Navio naufragado", "Затонувший корабль";
+    PlaceTemple: "Sunken temple", "Batık tapınak", "Versunkener Tempel", "Temple englouti", "Templo sumergido", "Tempio sommerso", "Templo submerso", "Затонувший храм";
+    PlaceDeep: "Deep sea", "Derin deniz", "Tiefsee", "Grands fonds", "Mar profundo", "Mare profondo", "Mar profundo", "Морские глубины";
 
     // --- ekranlar
     MainScreen: "Main screen ({})", "Ana ekran ({})", "Hauptbildschirm ({})", "Écran principal ({})", "Pantalla principal ({})", "Schermo principale ({})", "Tela principal ({})", "Основной экран ({})";

@@ -6,6 +6,7 @@
 
 use crate::hud::Labels;
 use crate::lang::Lang;
+use crate::scene::place::Place;
 use crate::sys::screens::Choice;
 use std::path::PathBuf;
 
@@ -15,6 +16,8 @@ pub struct Settings {
     pub panel: bool,
     /// Elle seçilmiş gün saati (0 sabah .. 3 gece); `None` = bilgisayarın saati.
     pub tod: Option<usize>,
+    /// The background.
+    pub place: Place,
     /// Elle seçilmiş dil; `None` = Windows'un dili.
     pub lang: Option<Lang>,
     /// Duvar kâğıdının ve tam ekranın gösterileceği ekran: biri ya da hepsi.
@@ -23,7 +26,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { labels: Labels::Big, panel: true, tod: None, lang: None, screen: Choice::default() }
+        Settings { labels: Labels::Big, panel: true, tod: None, place: Place::Reef, lang: None, screen: Choice::default() }
     }
 }
 
@@ -67,6 +70,7 @@ impl Settings {
                 }
                 "panel" => s.panel = value != "0",
                 "time" => s.tod = value.parse::<usize>().ok().filter(|i| *i < 4),
+                "scene" => s.place = Place::from_key(value).unwrap_or_default(),
                 "lang" => s.lang = Lang::from_code(value),
                 "screen" => s.screen = Choice::parse(value).unwrap_or_default(),
                 _ => {}
@@ -83,7 +87,7 @@ impl Settings {
         };
         let tod = self.tod.map(|i| i.to_string()).unwrap_or_else(|| "auto".to_string());
         let lang = self.lang.map(|l| l.code()).unwrap_or("auto");
-        format!("labels={labels}\npanel={}\ntime={tod}\nlang={lang}\nscreen={}\n", if self.panel { 1 } else { 0 }, self.screen.to_text())
+        format!("labels={labels}\npanel={}\ntime={tod}\nscene={}\nlang={lang}\nscreen={}\n", if self.panel { 1 } else { 0 }, self.place.key(), self.screen.to_text())
     }
 
     /// Dosya yoksa ya da okunamıyorsa varsayılanlar.
@@ -370,8 +374,8 @@ mod tests {
     fn settings_survive_a_round_trip() {
         for s in [
             Settings::default(),
-            Settings { labels: Labels::All, panel: false, tod: Some(3), lang: Some(Lang::En), screen: Choice::All },
-            Settings { labels: Labels::Off, panel: true, tod: Some(0), lang: Some(Lang::Tr), screen: Choice::One(2) },
+            Settings { labels: Labels::All, panel: false, tod: Some(3), place: Place::Deep, lang: Some(Lang::En), screen: Choice::All },
+            Settings { labels: Labels::Off, panel: true, tod: Some(0), place: Place::Kelp, lang: Some(Lang::Tr), screen: Choice::One(2) },
         ] {
             assert_eq!(Settings::parse(&s.to_text()), s);
         }
@@ -381,14 +385,15 @@ mod tests {
             assert!(s.to_text().contains(&format!("lang={}", lang.code())));
             assert_eq!(Settings::parse(&s.to_text()), s);
         }
-        // Eski sürümün yazdığı dosyada ekran satırı yoktur: ana ekran.
-        assert_eq!(Settings::parse("labels=off\npanel=1\ntime=0\nlang=en\n").screen, Choice::One(1));
+        // Eski sürümün yazdığı dosyada ekran satırı yoktur: ana ekran. The same for the background: the reef.
+        let old = Settings::parse("labels=off\npanel=1\ntime=0\nlang=en\n");
+        assert_eq!((old.screen, old.place), (Choice::One(1), Place::Reef));
     }
 
     #[test]
     fn damaged_settings_fall_back_to_defaults() {
         assert_eq!(Settings::parse(""), Settings::default());
-        assert_eq!(Settings::parse("labels\ntime=99\npanel=yes\nlang=xx\nscreen=sol\nunknown=1"), Settings::default());
+        assert_eq!(Settings::parse("labels\ntime=99\npanel=yes\nlang=xx\nscreen=sol\nscene=moon\nunknown=1"), Settings::default());
         // Tanınan satırlar, bozuk satırların yanında da okunur.
         assert_eq!(Settings::parse("çöp\npanel=0\n").panel, false);
     }

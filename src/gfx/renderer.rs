@@ -110,6 +110,20 @@ fn fullscreen_pass<'a>(enc: &'a mut wgpu::CommandEncoder, label: &str, target: &
 }
 
 impl Renderer {
+    fn scenery_buffers(device: &wgpu::Device, scenery: &Scenery) -> (wgpu::Buffer, wgpu::Buffer) {
+        (
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery vb"), contents: bytemuck::cast_slice(&scenery.verts), usage: wgpu::BufferUsages::VERTEX }),
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery ib"), contents: bytemuck::cast_slice(&scenery.idx), usage: wgpu::BufferUsages::INDEX }),
+        )
+    }
+
+    /// Changes the background.
+    pub fn set_scenery(&mut self, gpu: &Gpu, scenery: &Scenery) {
+        (self.scenery_vb, self.scenery_ib) = Self::scenery_buffers(&gpu.device, scenery);
+        self.scenery_count = scenery.idx.len() as u32;
+        self.floor_count = scenery.floor_indices;
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(gpu: &Gpu, out_format: wgpu::TextureFormat, w: u32, h: u32, assets: &[SpeciesAssets], scenery: &Scenery, flags_rgba: &[u8]) -> Renderer {
         let device = &gpu.device;
@@ -367,8 +381,7 @@ impl Renderer {
 
         crate::sys::memory_mark("  çizici: gölgelendiriciler ve boru hatları", "  renderer: shaders and pipelines");
         // --- Sabit geometri ---------------------------------------------------
-        let scenery_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery vb"), contents: bytemuck::cast_slice(&scenery.verts), usage: wgpu::BufferUsages::VERTEX });
-        let scenery_ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scenery ib"), contents: bytemuck::cast_slice(&scenery.idx), usage: wgpu::BufferUsages::INDEX });
+        let (scenery_vb, scenery_ib) = Self::scenery_buffers(device, scenery);
         let sy = crate::scene::SURFACE_Y;
         let surface: [[f32; 3]; 6] = [[-220.0, sy, -260.0], [220.0, sy, -260.0], [220.0, sy, 80.0], [-220.0, sy, -260.0], [220.0, sy, 80.0], [-220.0, sy, 80.0]];
         let surface_vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("surface vb"), contents: bytemuck::cast_slice(&surface), usage: wgpu::BufferUsages::VERTEX });

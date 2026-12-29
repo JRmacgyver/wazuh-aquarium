@@ -11,6 +11,7 @@ use crate::fish::species::SpeciesId;
 use crate::hud::{self, Hud, Labels, ToastKind};
 use crate::lang::{self, Msg};
 use crate::scene::env::floor_height;
+use crate::scene::place::Place;
 use crate::scene::{self, Camera, SURFACE_Y};
 use crate::sim::World;
 use crate::sys::demo::Demo;
@@ -28,6 +29,8 @@ pub struct Options {
     pub hour: Option<f32>,
     /// Elle seçilmiş gün saati (0 sabah .. 3 gece).
     pub tod: Option<usize>,
+    /// The background.
+    pub place: Place,
     pub labels: Labels,
     pub panel: bool,
     pub help: bool,
@@ -139,6 +142,7 @@ pub struct Core {
     drift: f64,
     hour_fixed: Option<f32>,
     tod: Option<usize>,
+    place: Place,
     /// İmlecin pencere içindeki konumu (piksel).
     pub cursor: Option<(f32, f32)>,
     pub ui_scale: f32,
@@ -163,19 +167,20 @@ impl Core {
         sys::memory_mark("başlangıç", "start");
         let assets = crate::fish::build_assets();
         sys::memory_mark("balık modelleri ve dokuları üretildi", "fish models and textures generated");
-        let scenery = scene::env::build(7);
+        let scenery = scene::env::build(7, opts.place);
         let flags = FlagAtlas::new();
         sys::memory_mark("sahne ve bayraklar üretildi", "scenery and flags generated");
         let mut renderer = Renderer::new(&gpu, out_format, w, h, &assets, &scenery, &flags.pixels);
         sys::memory_mark("çizici kuruldu", "renderer created");
         // Ekran kartına yüklenen üretim verisi (dokular, sahne geometrisi) artık gerekmez.
-        let (obstacles, anemone) = (scenery.obstacles.clone(), scenery.anemone);
+        let scene::env::Scenery { verts, idx, obstacles, anemone, vents, .. } = scenery;
         drop(assets);
-        drop(scenery);
+        drop((verts, idx));
         sys::memory_mark("üretim verisi bırakıldı", "generation data released");
         let scale = SceneScale::new(w, h, opts.scale);
         renderer.resize(&gpu, w, h, scale.value());
-        let world = World::new(opts.seed, w.max(1) as f32 / h.max(1) as f32, obstacles, anemone);
+        let mut world = World::new(opts.seed, w.max(1) as f32 / h.max(1) as f32, Vec::new(), anemone);
+        world.set_scenery(obstacles, anemone, vents);
         let mut hud = Hud::new();
         hud.labels = opts.labels;
         hud.panel = opts.panel;
@@ -198,6 +203,7 @@ impl Core {
             drift: 0.0,
             hour_fixed: opts.hour,
             tod: opts.tod.filter(|i| *i < TIMES.len()),
+            place: opts.place,
             cursor: None,
             ui_scale: opts.ui_scale.unwrap_or(1.0),
             wallpaper: false,
@@ -282,6 +288,22 @@ impl Core {
             Some(_) => self.tod_name().to_string(),
             None => self.hud.t(Msg::TimeSystemClock).to_string(),
         };
+        self.hud.say(text);
+    }
+
+    pub fn place(&self) -> Place {
+        self.place
+    }
+
+    /// Shows another background.
+    pub fn set_place(&mut self, place: Place) {
+        if place != self.place {
+            self.place = place;
+            let scenery = scene::env::build(7, place);
+            self.renderer.set_scenery(&self.gpu, &scenery);
+            self.world.set_scenery(scenery.obstacles, scenery.anemone, scenery.vents);
+        }
+        let text = lang::fill(self.hud.t(Msg::SceneIs), &[lang::text(place.title())]);
         self.hud.say(text);
     }
 
@@ -446,7 +468,7 @@ impl Core {
         let (iw, ih) = self.renderer.size();
         let cam = self.camera();
         let hour = self.hour();
-        let look = scene::look_for(hour, self.world.turbidity());
+        let look = scene::look_for(hour, self.world.turbidity(), self.place);
         // Gölgelendiriciler tek duyarlıklı çalışır; zaman, duyarlığın yettiği bir aralıkta sarılır.
         let shader_time = (self.time % SHADER_TIME_WRAP) as f32;
         let globals = scene::globals(&cam, &look, shader_time, self.world.current(), (self.drift % 4096.0) as f32, iw, ih);
@@ -461,6 +483,7 @@ impl Core {
             area: self.hud_rect(ow, oh),
             scale: self.ui_scale,
             cursor: self.cursor,
+            bright: self.place.bright(),
             hour,
             tod: self.tod_name(),
             demo: matches!(self.source, Source::Demo { .. }),

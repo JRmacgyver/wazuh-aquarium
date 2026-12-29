@@ -10,6 +10,7 @@ use crate::lang::Lang;
 use crate::lang::Msg;
 #[cfg(any(windows, target_os = "macos"))]
 use crate::sys::screens;
+use crate::scene::place::ALL_PLACES;
 use crate::sys::screens::Choice;
 #[cfg(windows)]
 use crate::sys::screens::Screen;
@@ -42,6 +43,8 @@ pub enum TrayCmd {
     Language(u8),
     /// Akvaryumun gösterileceği ekran (`screens::Choice::code`: 255 hepsi, ötekiler ekran numarası).
     Screen(u8),
+    /// The background: its number in `place::ALL_PLACES`.
+    Scene(u8),
     /// Windows ekran düzeninin değiştiğini bildirdi (ekran takıldı, çıkarıldı, çözünürlük değişti).
     DisplaysChanged,
     Quit,
@@ -56,11 +59,15 @@ pub const F_AUTOSTART: u32 = 8;
 pub const F_LANG_SHIFT: u32 = 16;
 /// Seçili ekranın kodu bayrakların 8-15. bitlerinde durur.
 pub const F_SCREEN_SHIFT: u32 = 8;
+/// The background on show: bits 20-23.
+pub const F_SCENE_SHIFT: u32 = 20;
 
 /// Ekran alt menüsündeki öğelerin numaraları bundan sonra başlar.
 pub(crate) const SCREEN_ID: u32 = 100;
 /// Dil alt menüsündeki öğeler: bu numara "Windows'un dili", sonrakiler diller.
 pub(crate) const LANG_ID: u32 = 200;
+/// The backgrounds in their submenu, in the order of `place::ALL_PLACES`.
+pub(crate) const SCENE_ID: u32 = 300;
 
 #[cfg(windows)]
 const WM_TRAY: u32 = WM_APP + 1;
@@ -106,6 +113,13 @@ unsafe fn build_menu(flags: u32, lang: Lang, screens: &[Screen]) -> HMENU {
     AppendMenuW(menu, MF_STRING | check(F_PANEL), 4, t(Msg::MenuPanel).as_ptr());
     AppendMenuW(menu, MF_STRING, 3, t(Msg::MenuLabels).as_ptr());
     AppendMenuW(menu, MF_STRING, 5, t(Msg::MenuTime).as_ptr());
+    let scenes = CreatePopupMenu();
+    for p in ALL_PLACES {
+        AppendMenuW(scenes, MF_STRING, SCENE_ID as usize + p.index(), t(p.title()).as_ptr());
+    }
+    let last = ALL_PLACES.len() as u32 - 1;
+    CheckMenuRadioItem(scenes, SCENE_ID, SCENE_ID + last, SCENE_ID + ((flags >> F_SCENE_SHIFT) & 0xF).min(last), MF_BYCOMMAND);
+    AppendMenuW(menu, MF_POPUP, scenes as usize, t(Msg::MenuScene).as_ptr());
     AppendMenuW(menu, MF_STRING | check(F_DEMO), 6, t(Msg::MenuDemo).as_ptr());
     AppendMenuW(menu, MF_STRING, 7, t(Msg::MenuScreenshot).as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, null());
@@ -139,6 +153,7 @@ pub(crate) fn command_for(id: i32, screen_count: u32) -> Option<TrayCmd> {
         8 => Some(TrayCmd::Autostart),
         9 => Some(TrayCmd::Quit),
         n if n >= LANG_ID as i32 && n <= (LANG_ID + lang::COUNT as u32) as i32 => Some(TrayCmd::Language((n - LANG_ID as i32) as u8)),
+        n if n >= SCENE_ID as i32 && n < SCENE_ID as i32 + ALL_PLACES.len() as i32 => Some(TrayCmd::Scene((n - SCENE_ID as i32) as u8)),
         n if screen_count >= 2 && n > SCREEN_ID as i32 && n <= (SCREEN_ID + screen_count + 1) as i32 => {
             let k = (n - SCREEN_ID as i32) as u32;
             Some(TrayCmd::Screen(if k > screen_count { Choice::All.code() } else { k as u8 }))
@@ -348,6 +363,13 @@ impl Tray {
             add(std::ptr::null_mut(), t(Msg::MenuPanel), 4, on(F_PANEL));
             add(std::ptr::null_mut(), t(Msg::MenuLabels), 3, false);
             add(std::ptr::null_mut(), t(Msg::MenuTime), 5, false);
+            if let Ok(title) = std::ffi::CString::new(t(Msg::MenuScene)) {
+                let scenes = super::macos_ffi::pa_menu_add_submenu(builder, title.as_ptr());
+                let chosen = ((flags >> F_SCENE_SHIFT) & 0xF) as usize;
+                for p in ALL_PLACES {
+                    add(scenes, t(p.title()), SCENE_ID as i32 + p.index() as i32, p.index() == chosen);
+                }
+            }
             add(std::ptr::null_mut(), t(Msg::MenuDemo), 6, on(F_DEMO));
             add(std::ptr::null_mut(), t(Msg::MenuScreenshot), 7, false);
             super::macos_ffi::pa_menu_add_sep(builder);
@@ -444,6 +466,10 @@ mod tests {
         assert_eq!(command_for(200 + lang::COUNT as i32, 2), Some(TrayCmd::Language(lang::COUNT as u8)));
         assert_eq!(command_for(201 + lang::COUNT as i32, 2), None);
         assert_eq!(lang::choice_from_code(3), Some(Lang::De));
+        // The backgrounds.
+        assert_eq!(command_for(300, 1), Some(TrayCmd::Scene(0)));
+        assert_eq!(command_for(304, 2), Some(TrayCmd::Scene(4)));
+        assert_eq!(command_for(300 + ALL_PLACES.len() as i32, 2), None);
         // Eski sürümün dil öğelerinin numaraları artık hiçbir şey yapmaz.
         assert_eq!(command_for(12, 1), None);
     }
@@ -476,9 +502,9 @@ mod tests {
             assert_eq!(text(sub, 102, MF_BYCOMMAND), "2. ekran, sağda (1920×1080)");
             assert_eq!(text(sub, 103, MF_BYCOMMAND), "Bütün ekranlar (tek geniş akvaryum)");
             DestroyMenu(menu);
-            // Tek ekranda ekran alt menüsü eklenmez; yalnızca dil alt menüsü kalır.
+            // Tek ekranda ekran alt menüsü eklenmez; the backgrounds and the languages stay.
             let menu = build_menu(0, Lang::Tr, &screens[..1]);
-            assert_eq!(submenus(menu).len(), 1);
+            assert_eq!(submenus(menu).len(), 2);
             assert_eq!(text(menu, 9, MF_BYCOMMAND), "Çıkış");
             DestroyMenu(menu);
         }
@@ -492,12 +518,20 @@ mod tests {
             unsafe {
                 // Bu dil elle seçilmiş olsun.
                 let code = lang.index() as u32 + 1;
-                let menu = build_menu(code << F_LANG_SHIFT, lang, &screens);
+                let menu = build_menu((code << F_LANG_SHIFT) | (3 << F_SCENE_SHIFT), lang, &screens);
                 assert_eq!(text(menu, 9, MF_BYCOMMAND), lang::in_lang(Msg::MenuQuit, lang));
                 assert_eq!(text(menu, 1, MF_BYCOMMAND), lang::in_lang(Msg::MenuWallpaper, lang));
                 let subs = submenus(menu);
-                assert_eq!(subs.len(), 2, "{lang:?}: ekran ve dil alt menüleri olmalı");
-                let (at, langs) = subs[1];
+                assert_eq!(subs.len(), 3, "{lang:?}: ekran, manzara ve dil alt menüleri olmalı");
+                let (at, scenes) = subs[1];
+                assert_eq!(text(menu, at as u32, MF_BYPOSITION), lang::in_lang(Msg::MenuScene, lang));
+                assert_eq!(GetMenuItemCount(scenes), ALL_PLACES.len() as i32);
+                for p in ALL_PLACES {
+                    let id = 300 + p.index() as u32;
+                    assert_eq!(text(scenes, id, MF_BYCOMMAND), lang::in_lang(p.title(), lang));
+                    assert_eq!(GetMenuState(scenes, id, MF_BYCOMMAND) & MF_CHECKED != 0, p.index() == 3, "{lang:?}: {p:?}");
+                }
+                let (at, langs) = subs[2];
                 // Başlıkta her dilde "Language" sözcüğü de geçer.
                 assert!(text(menu, at as u32, MF_BYPOSITION).contains("Language"), "{lang:?}");
                 assert_eq!(GetMenuItemCount(langs), lang::COUNT as i32 + 1);
@@ -515,7 +549,9 @@ mod tests {
         unsafe {
             // Dil seçilmemişse "Windows'un dili" işaretlidir.
             let menu = build_menu(0, Lang::En, &screens);
-            let langs = submenus(menu)[1].1;
+            // Without a choice the reef is marked.
+            assert!(GetMenuState(submenus(menu)[1].1, 300, MF_BYCOMMAND) & MF_CHECKED != 0);
+            let langs = submenus(menu)[2].1;
             assert!(GetMenuState(langs, 200, MF_BYCOMMAND) & MF_CHECKED != 0);
             assert_eq!(text(langs, 203, MF_BYCOMMAND), "Deutsch");
             assert_eq!(text(langs, 208, MF_BYCOMMAND), "Русский");

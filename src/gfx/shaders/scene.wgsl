@@ -20,7 +20,9 @@ fn caustics(wp: vec3<f32>) -> f32 {
     let q = surface_hit(wp);
     let depth = max(G.amb_up.w - wp.y, 0.0);
     let c = textureSampleLevel(caustic_tex, samp_level, q * 0.083, 0.0).r;
-    let focus = smoothstep(0.0, 2.5, depth);
+    // In clear water the net of light would draw a grid all the way to the horizon.
+    let far = 1.0 - G.cam_right.w * smoothstep(15.0, 36.0, distance(wp, G.cam_pos.xyz));
+    let focus = smoothstep(0.0, 2.5, depth) * far;
     return mix(1.0, c, focus * G.sun_col.w);
 }
 

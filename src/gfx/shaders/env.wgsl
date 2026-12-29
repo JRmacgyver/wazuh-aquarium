@@ -35,7 +35,7 @@ fn fs_background(in: FullOut) -> @location(0) vec4<f32> {
 struct SIn {
     @location(0) pos: vec3<f32>,
     @location(1) nrm: vec3<f32>,
-    @location(2) col: vec4<f32>,    // rgb = renk, a = malzeme (0 kum, 1 kaya, 2 bitki, 3 mercan)
+    @location(2) col: vec4<f32>,    // rgb = renk, a = malzeme (0 kum, 1 kaya, 2 bitki, 3 mercan, 4 worked stone, 5 wood, 6 gold, 7 and 8 glowing; sand and rock: + heat)
     @location(3) sway: vec4<f32>,   // x = salınım ağırlığı, y = faz, z = hız
 };
 
@@ -84,11 +84,21 @@ fn fs_scenery(in: SOut) -> @location(0) vec4<f32> {
     let wp = in.wpos;
     let lp = in.local;
     // Yapraklar ince şeritlerdir: bakılan yüz aydınlanır.
-    if (mat > 1.5 && mat < 2.5 && dot(n, G.cam_pos.xyz - wp) < 0.0) {
+    // The planks of the wreck are seen from both sides too.
+    if (((mat > 1.5 && mat < 2.5) || (mat > 4.5 && mat < 5.5)) && dot(n, G.cam_pos.xyz - wp) < 0.0) {
         n = -n;
     }
     var sparkle = 0.0;
     var trans = 0.0;
+    var emit = vec3<f32>(0.0);
+    let heat = mat - floor(mat + 0.5);
+    if (mat < 1.5 && heat > 0.001) {
+        // Sand and rock near lava: glowing veins.
+        let pulse = 0.8 + 0.2 * sin(G.cam_pos.w * 0.9 + wp.x * 1.7 + wp.z);
+        let grain = textureSampleLevel(noise_tex, samp_level, lp.xy * 0.42 + lp.zz * vec2<f32>(0.31, 0.27), 0.0);
+        let vein = smoothstep(0.72, 0.99, 1.0 - abs(2.0 * grain.g - 1.0));
+        emit = vec3<f32>(3.0, 0.42, 0.03) * heat * heat * (0.9 + 9.0 * vein) * pulse;
+    }
     if (mat < 0.5) {
         // Kum: akıntının bıraktığı dalgacıklar ve ince tane dokusu.
         let n1 = textureSampleGrad(noise_tex, samp_repeat, lp.xz * 0.045, dx * 0.045, dy * 0.045);
@@ -110,17 +120,40 @@ fn fs_scenery(in: SOut) -> @location(0) vec4<f32> {
         let n2 = textureSampleGrad(noise_tex, samp_repeat, lp.xz * 0.37 + vec2<f32>(0.3, 0.7), dx * 0.37, dy * 0.37);
         trans = 0.7;
         albedo = albedo * (0.8 + 0.4 * n2.r);
-    } else {
+    } else if (mat < 3.5) {
         trans = 0.3;
         let fine = textureSampleLevel(noise_tex, samp_level, lp.xy * 1.3 + lp.zx * 0.9, 0.0);
         albedo = albedo * (0.75 + 0.5 * fine.r);
+    } else if (mat < 4.5) {
+        // Worked stone: weathered, green where the light falls.
+        let tri = textureSampleLevel(noise_tex, samp_level, lp.xy * 0.23 + lp.zz * vec2<f32>(0.15, 0.19), 0.0);
+        let fine = textureSampleLevel(noise_tex, samp_level, lp.xy * 1.1 + lp.zx * 0.8, 0.0);
+        albedo = albedo * (0.62 + 0.55 * tri.r) * (0.85 + 0.3 * fine.g);
+        let growth = smoothstep(0.42, 0.7, tri.g) * (0.35 + 0.65 * smoothstep(0.1, 0.9, n.y));
+        albedo = mix(albedo, vec3<f32>(0.16, 0.24, 0.1), growth * 0.6);
+    } else if (mat < 5.5) {
+        // Old wood: grain along the planks, moss on top.
+        let grain = textureSampleLevel(noise_tex, samp_level, vec2<f32>(lp.x * 0.22 + lp.z * 0.17, lp.y * 2.3), 0.0);
+        let tri = textureSampleLevel(noise_tex, samp_level, lp.xy * 0.31 + lp.zx * 0.2, 0.0);
+        albedo = albedo * (0.5 + 0.75 * grain.r) * (0.75 + 0.5 * tri.r);
+        albedo = mix(albedo, vec3<f32>(0.09, 0.15, 0.07), smoothstep(0.45, 0.7, tri.g) * smoothstep(-0.1, 0.8, n.y) * 0.7);
+    } else if (mat < 6.5) {
+        // Gold: hardly any colour of its own, mostly glints.
+        let v = normalize(G.cam_pos.xyz - wp);
+        let glint = pow(saturate(dot(reflect(G.sun_dir.xyz, n), v)), 14.0);
+        let twinkle = pow(0.5 + 0.5 * sin(G.cam_pos.w * 1.6 + dot(lp, vec3<f32>(41.0, 17.0, 29.0))), 24.0);
+        emit = albedo * (0.1 + glint * 2.4 + twinkle * 1.3);
+    } else {
+        // Corals that make their own light (7) and lava (8).
+        let power = select(1.15, 3.4, mat > 7.5);
+        emit = mix(in.col.rgb * in.col.rgb, in.col.rgb, step(7.5, mat)) * power * (0.78 + 0.22 * sin(G.cam_pos.w * 0.8 + lp.x * 1.1 + lp.z * 0.7));
     }
     let sun = sun_light(wp);
     let amb = ambient_light(n, wp);
     let ndl = dot(n, -G.sun_dir.xyz);
     var col = albedo * (sun * saturate(ndl) + amb);
     col = col + albedo * sun * saturate(-ndl) * trans;
-    col = col + sun * sparkle * saturate(ndl) * 0.12;
+    col = col + sun * sparkle * saturate(ndl) * 0.12 + emit;
     col = apply_fog(col, wp);
     return vec4<f32>(col, 1.0);
 }

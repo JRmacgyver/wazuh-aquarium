@@ -24,7 +24,8 @@ OUT = Path(sys.argv[2])
 WANT = set(sys.argv[3:]) or {"stills", "social", "hero", "hover", "jellyfish", "feed", "startle", "daynight", "screens", "reel"}
 OUT.mkdir(parents=True, exist_ok=True)
 FPS = 30
-BASE = ["--demo", "--lang", "en", "--no-help"]
+# The background is named too: without it the pictures would show the one last chosen in the menu.
+BASE = ["--demo", "--lang", "en", "--no-help", "--scene", "reef"]
 FONTS = "C:/Windows/Fonts/"
 # GitHub accepts videos of up to 10 MB in a README; the showreel is squeezed to fit.
 REEL_BYTES = 9.3e6
@@ -257,7 +258,7 @@ if "stills" in WANT:
     cells = []
     for code in ["en", "tr", "de", "fr", "es", "it", "pt", "ru"]:
         tmp = OUT / "_lang.png"
-        args = ["--shot", str(tmp), "--size", "1920x1080", "--warm", "52", "--demo", "--no-help", "--lang", code, "--hour", "11", "--labels", "off", "--ui-scale", "2"]
+        args = ["--shot", str(tmp), "--size", "1920x1080", "--warm", "52", "--demo", "--no-help", "--scene", "reef", "--lang", code, "--hour", "11", "--labels", "off", "--ui-scale", "2"]
         subprocess.run([EXE] + args, stderr=subprocess.DEVNULL, check=True)
         cells.append(Image.open(tmp).convert("RGB").crop((1920 - 760, 0, 1920, 540)))
         tmp.unlink()

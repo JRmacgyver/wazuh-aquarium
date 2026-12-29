@@ -213,6 +213,8 @@ Numbers, country names and the names of system programs follow the language too.
 
 ### And the small things
 
+- Five sceneries in the tray / menu bar menu: the coral reef, a kelp forest, a shipwreck, a sunken
+  temple and the deep sea.
 - Name labels for the big fish, for every fish, or for none.
 - **Demo mode** swaps your real program list for sample data, handy for screenshots. Every image
   on this page was made that way.
@@ -290,8 +292,8 @@ expected to behave; reports from real desktops are welcome.
 right click opens the desktop's own menu, so there middle click (or <kbd>Option</kbd>+click on macOS) startles.
 
 In wallpaper mode the window gets no keyboard, so everything is in the menu of **the fish icon
-in the notification area / menu bar / system tray**: wallpaper mode, fullscreen, screen, panel, labels, time of day, demo
-data, screenshot, language, autostart at login, quit.
+in the notification area / menu bar / system tray**: wallpaper mode, fullscreen, screen, panel, labels, time of day,
+scenery, demo data, screenshot, language, autostart at login, quit.
 
 <details>
 <summary><b>Command line options</b></summary>
@@ -307,6 +309,7 @@ data, screenshot, language, autostart at login, quit.
 | `--demo` | Use sample data instead of your real programs |
 | `--labels big\|all\|off`, `--no-panel` | Labels and panel |
 | `--hour 0-24` | Fix the time of day |
+| `--scene name` | Scenery: `reef`, `kelp`, `wreck`, `temple` or `deep`; the menu choice by default |
 | `--fps N` | Cap the frame rate at N. Without it the wallpaper runs at up to 30 FPS. Windowed, fullscreen and screensaver modes run at about 60 FPS, in step with the display: 60 on 60, 120 and 240 Hz, 72 on 144 Hz, 75 on 75 Hz. |
 | `--eco` | In windowed and fullscreen modes, drop to 30 FPS after 3 seconds without input. Mouse, keyboard or touch input brings the full frame rate back. An explicit `--fps N` takes precedence. |
 | `--scale 0.3-1` | Set a fixed scene scale and disable automatic adjustments. By default the scale starts from the output size and adapts to the frame rate. Use `--scale 1` for full resolution. |

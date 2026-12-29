@@ -109,6 +109,8 @@ pub struct World {
     school_goal: Vec3,
     school_timer: f32,
     vent_timer: f32,
+    /// Where air escapes from the ground.
+    vents: Vec<Vec3>,
     first_snapshot: bool,
     /// Yumuşatılmış sistem yükü: akıntı ve bulanıklık bunlardan türetilir.
     pub cpu_smooth: f32,
@@ -219,10 +221,18 @@ impl World {
             school_goal: Vec3::new(0.0, 2.0, -3.0),
             school_timer: 0.0,
             vent_timer: 1.0,
+            vents: Vec::new(),
             first_snapshot: true,
             cpu_smooth: 10.0,
             mem_smooth: 0.5,
         }
+    }
+
+    /// Another background: what the fish swim around, the home of the clownfish and where bubbles rise.
+    pub fn set_scenery(&mut self, obstacles: Vec<Obstacle>, anemone: Vec3, vents: Vec<Vec3>) {
+        self.obstacles = obstacles;
+        self.anemone = anemone;
+        self.vents = vents;
     }
 
     pub fn set_aspect(&mut self, aspect: f32) {
@@ -822,11 +832,10 @@ impl World {
 
         // Kumdan sızan hava kabarcıkları.
         self.vent_timer -= dt;
-        if self.vent_timer <= 0.0 {
+        if self.vent_timer <= 0.0 && !self.vents.is_empty() {
             self.vent_timer = self.rng.range(0.12, 0.6);
-            let vents = [Vec3::new(-6.2, 0.0, -7.0), Vec3::new(8.6, 0.0, -9.5), Vec3::new(1.0, 0.0, -13.0)];
-            let v = vents[self.rng.below(vents.len())];
-            let p = Vec3::new(v.x + self.rng.sym() * 0.15, floor_height(v.x, v.z) + 0.05, v.z + self.rng.sym() * 0.15);
+            let v = self.vents[self.rng.below(self.vents.len())];
+            let p = Vec3::new(v.x + self.rng.sym() * 0.15, v.y, v.z + self.rng.sym() * 0.15);
             let r = self.rng.range(0.02, 0.06);
             self.plain_bubble(p, r);
         }
@@ -1002,6 +1011,7 @@ fn a_small(r: &mut Rng) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::place::{Place, ALL_PLACES};
     use crate::sys::demo::Demo;
 
     fn entry(key: &str, cat: Category, mem_mb: f32, cpu: f32) -> ProcEntry {
@@ -1106,8 +1116,30 @@ mod tests {
     }
 
     #[test]
+    fn every_background_leaves_the_fish_room_and_keeps_its_bubbles_few() {
+        let mut world = World::new(11, 16.0 / 9.0, Vec::new(), Vec3::ZERO);
+        let mut demo = Demo::new(11);
+        // One aquarium goes through all of them, as with the menu.
+        for place in ALL_PLACES {
+            let s = crate::scene::env::build(7, place);
+            world.set_scenery(s.obstacles, s.anemone, s.vents);
+            for step in 0..(40 * 30) {
+                if step % 45 == 0 {
+                    world.apply_snapshot(demo.step(1.5));
+                }
+                world.update(1.0 / 30.0, &mut |_| 0);
+            }
+            assert!(world.fish.iter().all(|f| f.pos.is_finite() && f.fwd.is_finite()), "{place:?}");
+            let inside = world.fish.iter().filter(|f| world.obstacles.iter().any(|o| o.pos.distance(f.pos) < o.r * 0.6)).count();
+            assert!(inside * 20 <= world.fish.len(), "{place:?}: {inside} of {} fish inside the scenery", world.fish.len());
+            let bubbles = world.bubbles.iter().filter(|b| b.kind == BubbleKind::Plain).count();
+            assert!(bubbles > 0 && bubbles < 150, "{place:?}: {bubbles} bubbles");
+        }
+    }
+
+    #[test]
     fn fish_stay_inside_the_tank_and_never_loop() {
-        let scenery = crate::scene::env::build(7);
+        let scenery = crate::scene::env::build(7, Place::Reef);
         let mut world = World::new(11, 16.0 / 9.0, scenery.obstacles.clone(), scenery.anemone);
         let mut demo = Demo::new(11);
         let mut worst = (0.0f32, String::new());
@@ -1151,7 +1183,7 @@ mod tests {
             reversals: u32,
             jump: f32,
         }
-        let scenery = crate::scene::env::build(7);
+        let scenery = crate::scene::env::build(7, Place::Reef);
         let mut world = World::new(11, 16.0 / 9.0, scenery.obstacles.clone(), scenery.anemone);
         let mut demo = Demo::new(11);
         let mut tracks: std::collections::HashMap<String, Track> = std::collections::HashMap::new();

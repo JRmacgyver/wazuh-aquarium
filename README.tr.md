@@ -158,6 +158,9 @@ Sistem de sahneye yansır: işlemci yükü arttıkça akıntı güçlenir, belle
 işlemciyi yoran programın balığı solungaçlarından kabarcık çıkarır. Işık, bilgisayarın saatine göre
 gündüzden geceye döner.
 
+Arka plan, simge menüsündeki **Manzara** alt menüsünden seçilir: mercan resifi, kelp ormanı, gemi
+batığı, batık tapınak ya da derin deniz. Seçim hatırlanır. Derin deniz günün her saatinde karanlıktır.
+
 ### Komut satırı
 
 | Seçenek | Ne yapar |
@@ -169,6 +172,7 @@ gündüzden geceye döner.
 | `--demo` | Örnek veriyle çalışır |
 | `--labels big\|all\|off`, `--no-panel` | Etiketler ve panel |
 | `--hour 0-24` | Günün saatini sabitler |
+| `--scene ad` | Manzara: `reef` (mercan resifi), `kelp` (kelp ormanı), `wreck` (gemi batığı), `temple` (batık tapınak), `deep` (derin deniz); verilmezse menüde seçilen |
 | `--fps N` | Kare hızını en çok N ile sınırlar. Verilmezse duvar kâğıdı en çok 30 kare/sn çizer. Pencere, tam ekran ve ekran koruyucu ekranın yenilemesine uyarak yaklaşık 60 kare/sn çizer: 60, 120 ve 240 Hz'de 60, 144 Hz'de 72, 75 Hz'de 75. |
 | `--eco` | Pencere ve tam ekranda 3 saniye boyunca giriş olmazsa kare hızını 30'a indirir. Fare, klavye veya dokunmatik ekran kullanıldığında kare hızı eski değerine döner. `--fps N` verilirse o değer geçerlidir. |
 | `--scale 0.3-1` | Sahnenin çizim ölçeğini sabitler ve otomatik ayarlamayı kapatır. Tam çözünürlük için `--scale 1` kullanılır. |

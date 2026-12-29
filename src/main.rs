@@ -46,12 +46,13 @@ mod util;
 use app::{Core, Options};
 use hud::Labels;
 use lang::{Lang, Msg};
+use scene::place::{Place, ALL_PLACES};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sys::screens::Choice;
 use sys::settings::{self, Settings};
-use sys::tray::{Tray, TrayCmd, F_AUTOSTART, F_DEMO, F_LANG_SHIFT, F_PANEL, F_SCREEN_SHIFT, F_WALLPAPER};
+use sys::tray::{Tray, TrayCmd, F_AUTOSTART, F_DEMO, F_LANG_SHIFT, F_PANEL, F_SCENE_SHIFT, F_SCREEN_SHIFT, F_WALLPAPER};
 use sys::wallpaper::{self, Strategy};
 use winit::application::ApplicationHandler;
 #[cfg(any(windows, target_os = "linux"))]
@@ -86,6 +87,7 @@ Kullanım: pc-aquarium [seçenekler]
   --labels KİP       Balık adları: big (büyükler), all (hepsi), off (kapalı)
   --no-panel         Sistem özeti panelini gizle
   --hour SAAT        Günün saatini sabitle (0-24); verilmezse bilgisayarın saati
+  --scene AD         Manzara: reef (resif), kelp, wreck (batık), temple (tapınak), deep (derin deniz)
   --fps SAYI         Kare sınırı (varsayılan: 60, duvar kâğıdında 30)
   --eco              Pencere ve tam ekranda 3 sn işlem yapılmazsa 30 kare/sn (--fps önceliklidir)
   --scale ORAN       Sahne çizim ölçeğini sabitle (0.3-1.0); varsayılan otomatik
@@ -110,6 +112,7 @@ Usage: pc-aquarium [options]
   --labels MODE      Fish names: big (largest only), all, off
   --no-panel         Hide the system summary panel
   --hour HOUR        Fix the time of day (0-24); the system clock by default
+  --scene NAME       Scenery: reef, kelp, wreck, temple, deep; the menu choice by default
   --fps N            Frame cap (default: 60, or 30 for wallpaper)
   --eco              Cap windowed and fullscreen modes at 30 FPS after 3s idle (--fps overrides)
   --scale RATIO      Fix the scene render scale (0.3-1.0); automatic by default
@@ -134,6 +137,7 @@ Kullanım: pc-aquarium [seçenekler]
   --labels KİP       Balık adları: big (büyükler), all (hepsi), off (kapalı)
   --no-panel         Sistem özeti panelini gizle
   --hour SAAT        Günün saatini sabitle (0-24); verilmezse bilgisayarın saati
+  --scene AD         Manzara: reef (resif), kelp, wreck (batık), temple (tapınak), deep (derin deniz)
   --fps SAYI         Kare sınırı (varsayılan: 60, duvar kâğıdında 30)
   --eco              Pencere ve tam ekranda 3 sn işlem yapılmazsa 30 kare/sn (--fps önceliklidir)
   --scale ORAN       Sahne çizim ölçeğini sabitle (0.3-1.0); varsayılan otomatik
@@ -158,6 +162,7 @@ Usage: pc-aquarium [options]
   --labels MODE      Fish names: big (largest only), all, off
   --no-panel         Hide the system summary panel
   --hour HOUR        Fix the time of day (0-24); the system clock by default
+  --scene NAME       Scenery: reef, kelp, wreck, temple, deep; the menu choice by default
   --fps N            Frame cap (default: 60, or 30 for wallpaper)
   --eco              Cap windowed and fullscreen modes at 30 FPS after 3s idle (--fps overrides)
   --scale RATIO      Fix the scene render scale (0.3-1.0); automatic by default
@@ -182,6 +187,7 @@ Kullanım: pc-aquarium [seçenekler]
   --labels KİP       Balık adları: big (büyükler), all (hepsi), off (kapalı)
   --no-panel         Sistem özeti panelini gizle
   --hour SAAT        Günün saatini sabitle (0-24); verilmezse bilgisayarın saati
+  --scene AD         Manzara: reef (resif), kelp, wreck (batık), temple (tapınak), deep (derin deniz)
   --fps SAYI         Kare sınırı (varsayılan: 60, duvar kâğıdında 30)
   --eco              Pencere ve tam ekranda 3 sn işlem yapılmazsa 30 kare/sn (--fps önceliklidir)
   --scale ORAN       Sahne çizim ölçeğini sabitle (0.3-1.0); varsayılan otomatik
@@ -206,6 +212,7 @@ Usage: pc-aquarium [options]
   --labels MODE      Fish names: big (largest only), all, off
   --no-panel         Hide the system summary panel
   --hour HOUR        Fix the time of day (0-24); the system clock by default
+  --scene NAME       Scenery: reef, kelp, wreck, temple, deep; the menu choice by default
   --fps N            Frame cap (default: 60, or 30 for wallpaper)
   --eco              Cap windowed and fullscreen modes at 30 FPS after 3s idle (--fps overrides)
   --scale RATIO      Fix the scene render scale (0.3-1.0); automatic by default
@@ -353,7 +360,7 @@ fn parse_args() -> Result<Option<Cli>, String> {
     }
     let mut cli = Cli {
         mode: Mode::Window,
-        opts: Options { demo: false, hour: None, tod: saved.tod, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
+        opts: Options { demo: false, hour: None, tod: saved.tod, place: saved.place, labels: saved.labels, panel: saved.panel, help: true, scale: None, ui_scale: None, seed: 20261208 },
         shot: None,
         gallery: None,
         focus: None,
@@ -419,6 +426,10 @@ fn parse_args() -> Result<Option<Cli>, String> {
             "--hour" => {
                 cli.opts.hour = Some(number(value("--hour")?, "--hour")?.rem_euclid(24.0));
                 cli.opts.tod = None;
+            }
+            "--scene" => {
+                let v = value("--scene")?;
+                cli.opts.place = Place::from_key(&v.to_lowercase()).ok_or_else(|| text2!("--scene: şunlardan biri bekleniyordu: {}; '{}' geldi", "--scene: expected one of {}; got '{}'", ALL_PLACES.map(|p| p.key()).join(", "), v))?;
             }
             "--scale" => cli.opts.scale = Some(number(value("--scale")?, "--scale")?.clamp(0.3, 1.0)),
             "--ui-scale" => cli.opts.ui_scale = Some(number(value("--ui-scale")?, "--ui-scale")?.clamp(0.5, 4.0)),
@@ -605,13 +616,13 @@ fn run_gallery(cli: &Cli, out: &str) -> Result<(), String> {
     use glam::Vec3;
     let (w, h) = cli.size;
     let assets = fish::build_assets();
-    let scenery = scene::env::build(7);
+    let scenery = scene::env::build(7, Place::Reef);
     let instance = gfx::new_instance();
     let gpu = gfx::Gpu::new(&instance, None, false)?;
     let atlas = flags::FlagAtlas::new();
     let mut renderer = Renderer::new(&gpu, wgpu::TextureFormat::Rgba8UnormSrgb, w, h, &assets, &scenery, &atlas.pixels);
     let cam = scene::Camera::new(w as f32 / h as f32, 0.0);
-    let look = scene::look_for(cli.opts.hour.unwrap_or(13.0), 0.0);
+    let look = scene::look_for(cli.opts.hour.unwrap_or(13.0), 0.0, Place::Reef);
     let time = cli.time;
     let globals = scene::globals(&cam, &look, time, 0.2, time * 0.006, w, h);
     let mut lists: Vec<Vec<FishInstance>> = vec![Vec::new(); ALL_SPECIES.len()];
@@ -1275,12 +1286,19 @@ fn window_handle_of(window: &Window) -> Result<isize, String> {
 }
 
 /// Uygulamayı yeniden başlatmak için komut satırı: verilenle aynı, yalnızca kip seçeneği `mode`'a göre.
-fn relaunch_args(mode: Mode) -> Vec<String> {
+/// `place`: the background on show; it may have been changed in the menu since the start.
+fn relaunch_args(mode: Mode, place: Option<Place>) -> Vec<String> {
     let mut args: Vec<String> = std::env::args().skip(1).filter(|a| !matches!(a.to_lowercase().as_str(), "--wallpaper" | "-w" | "--fullscreen" | "-f" | "--window" | "--selftest-device-lost")).collect();
     match mode {
         Mode::Wallpaper => args.push("--wallpaper".to_string()),
         Mode::Fullscreen => args.push("--fullscreen".to_string()),
         Mode::Window | Mode::Saver => {}
+    }
+    if let Some(place) = place {
+        while let Some(i) = args.iter().position(|a| a.eq_ignore_ascii_case("--scene")) {
+            args.drain(i..(i + 2).min(args.len()));
+        }
+        args.extend(["--scene".to_string(), place.key().to_string()]);
     }
     args
 }
@@ -1630,7 +1648,7 @@ impl App {
             _ => false,
         };
         let Some(exe) = std::env::current_exe().ok().filter(|_| needed) else { return false };
-        let mut args = relaunch_args(mode);
+        let mut args = relaunch_args(mode, self.core.as_ref().map(|c| c.place()));
         // Çalışırken açılıp kapatılan örnek veri de yeni sürece taşınır.
         args.retain(|a| !a.eq_ignore_ascii_case("--demo"));
         if self.core.as_ref().is_some_and(|c| c.is_demo()) {
@@ -1661,7 +1679,7 @@ impl App {
     /// Kalıcı ayarlar: bir sonraki açılışta da aynı görünüm.
     fn save_settings(&self) {
         if let Some(core) = &self.core {
-            Settings { labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
+            Settings { labels: core.hud.labels, panel: core.hud.panel, tod: core.tod(), place: core.place(), lang: self.cli.saved_lang, screen: self.cli.saved_screen }.save();
         }
     }
 
@@ -1824,6 +1842,7 @@ impl App {
         }
         f |= (lang::choice_code() as u32) << F_LANG_SHIFT;
         f |= (self.screen.code() as u32) << F_SCREEN_SHIFT;
+        f |= (self.core.as_ref().map_or(0, |c| c.place().index()) as u32) << F_SCENE_SHIFT;
         self.tray_flags.store(f, Ordering::Relaxed);
     }
 
@@ -1835,6 +1854,12 @@ impl App {
             TrayCmd::Screenshot => self.screenshot(),
             TrayCmd::Screen(code) => self.set_screen(el, Choice::from_code(code)),
             TrayCmd::DisplaysChanged => self.displays_changed(el),
+            TrayCmd::Scene(index) => {
+                if let (Some(core), Some(place)) = (&mut self.core, Place::from_index(index as usize)) {
+                    core.set_place(place);
+                }
+                self.save_settings();
+            }
             TrayCmd::Language(code) => {
                 let choice = lang::choice_from_code(code);
                 lang::set(choice);
@@ -2011,7 +2036,7 @@ impl App {
         if count > 3 {
             self.failed = Some(sys::tr("Ekran kartı art arda yanıt vermedi; akvaryum kapatıldı.", "The graphics card kept failing; the aquarium was closed.").to_string());
         } else if let Ok(exe) = std::env::current_exe() {
-            let args = relaunch_args(self.mode);
+            let args = relaunch_args(self.mode, self.core.as_ref().map(|c| c.place()));
             note!("ekran kartı aygıtı kayboldu; akvaryum yeniden başlatılıyor ({}. deneme)", "graphics device lost; restarting the aquarium (attempt {})", count);
             let _ = std::process::Command::new(exe).args(&args).env("PC_AQUARIUM_RELAUNCH", count.to_string()).spawn();
         }

@@ -15,7 +15,7 @@ struct Globals {
     screen: vec4<f32>,      // genişlik, yükseklik, 1/g, 1/y
     misc: vec4<f32>,        // x = gece (0..1), y = akıntı, z = ışık hüzmesi gücü, w = pozlama
     absorb: vec4<f32>,      // rgb = birim uzaklıkta sönüm, w = ışıltı (biyolüminesans)
-    cam_right: vec4<f32>,   // xyz = kameranın sağ ekseni
+    cam_right: vec4<f32>,   // xyz = kameranın sağ ekseni, w = how much caustics fade with distance
     cam_up: vec4<f32>,      // xyz = kameranın yukarı ekseni
 };
 

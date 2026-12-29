@@ -122,6 +122,8 @@ pub struct View<'a> {
     pub area: [f32; 4],
     pub scale: f32,
     pub cursor: Option<(f32, f32)>,
+    /// Su çok mu parlak (bkz. `Place::bright`)? Öyleyse ad etiketlerinin kenarı koyulaştırılır.
+    pub bright: bool,
     pub hour: f32,
     /// Günün saati elle seçildiyse adı ("Gece" gibi); otomatikse boş.
     pub tod: &'a str,
@@ -353,13 +355,22 @@ impl Hud {
         let clear = |x: f32, y: f32, tw: f32, placed: &[[f32; 4]]| placed.iter().all(|r| {
             x + tw + 6.0 < r[0] || x > r[0] + r[2] + 6.0 || y + line < r[1] || y > r[1] + r[3]
         });
+        let write = |p: &mut Painter, x: f32, y: f32, bold: bool, color: Color, text: &str| {
+            if v.bright {
+                // Uzaktaki balığın soluk adı da parlak suda seçilsin.
+                let [r, g, b, a] = color;
+                p.text_edged(x, y, px, bold, [r, g, b, a * 0.4 + 0.58 * (a / 0.42).min(1.0)], text)
+            } else {
+                p.text_shadow(x, y, px, bold, color, text)
+            }
+        };
         if !filtered {
             if let Some((pos, r)) = v.world.jelly() {
                 if let Some((sp, _)) = v.cam.project(pos + Vec3::Y * r * 0.95, v.w, v.h) {
                     let tw = p.measure(px, true, "GPU");
                     let (x, y) = (sp.x - tw * 0.5, sp.y - line);
                     if clear(x, y, tw, &placed) {
-                        p.text_shadow(x, y, px, true, rgba(0xFFD4F5, 0.98), "GPU");
+                        write(p, x, y, true, rgba(0xFFD4F5, 0.98), "GPU");
                         placed.push([x, y, tw, line]);
                     }
                 }
@@ -380,7 +391,7 @@ impl Hud {
             let Some(y) = [sp.y, sp.y + line].into_iter().find(|y| clear(x, *y, tw, &placed)) else { continue };
             placed.push([x, y, tw, line]);
             let alpha = if filtered { 0.98 } else { (1.2 - depth / 34.0).clamp(0.42, 0.92) * (f.age / 1.5).min(1.0) };
-            p.text_shadow(x, y, px, filtered, rgba(0xEAF6FF, alpha), text);
+            write(p, x, y, filtered, rgba(0xEAF6FF, alpha), text);
         }
     }
 
@@ -906,6 +917,33 @@ mod tests {
         }
     }
 
+    /// Parlak suda adların çevresine koyu bir kenar çizilir; resifte yazılar olduğu gibi kalır.
+    #[test]
+    fn names_get_a_dark_edge_only_in_bright_water() {
+        use crate::scene::place::Place;
+        assert!(Place::Temple.bright() && Place::Kelp.bright() && !Place::default().bright());
+        let mut p = Painter::new();
+        if !p.has_font() {
+            return;
+        }
+        let mut world = World::new(1, 16.0 / 9.0, Vec::new(), Vec3::ZERO);
+        world.apply_snapshot(crate::sys::demo::Demo::new(1).step(1.0));
+        for _ in 0..600 {
+            world.update(1.0 / 30.0, &mut |_| 0);
+        }
+        let cam = Camera::new(16.0 / 9.0, 3.0);
+        let hud = Hud { labels: Labels::All, ..Hud::new() };
+        let mut letters = |bright: bool| {
+            p.begin();
+            hud.draw_clean(&mut p, &View { world: &world, cam: &cam, w: 1280.0, h: 720.0, area: [0.0, 0.0, 1280.0, 720.0], scale: 1.0, cursor: None, bright, hour: 13.0, tod: "", demo: true, wallpaper: false, keys: false });
+            p.verts.len()
+        };
+        let (reef, temple) = (letters(false), letters(true));
+        // Gölgeli yazı iki kez çizilir; koyu kenarlı yazı, sekiz yönde kenar ve yazının kendisidir.
+        assert!(reef > 0);
+        assert_eq!(temple, reef / 2 * 9);
+    }
+
     /// Kaydedilen görüntüde panel, bildirim, yardım satırı ve bilgi kartı yoktur; etiketler ise
     /// bunların hiçbiri açık değilken çizilenlerin aynısıdır.
     #[test]
@@ -922,7 +960,7 @@ mod tests {
         let cam = Camera::new(16.0 / 9.0, 3.0);
         let mut flags = FlagAtlas::new();
         fn view<'a>(world: &'a World, cam: &'a Camera) -> View<'a> {
-            View { world, cam, w: 1280.0, h: 720.0, area: [0.0, 0.0, 1280.0, 720.0], scale: 1.0, cursor: Some((640.0, 360.0)), hour: 13.0, tod: "", demo: true, wallpaper: false, keys: false }
+            View { world, cam, w: 1280.0, h: 720.0, area: [0.0, 0.0, 1280.0, 720.0], scale: 1.0, cursor: Some((640.0, 360.0)), bright: false, hour: 13.0, tod: "", demo: true, wallpaper: false, keys: false }
         }
         let bytes = |p: &Painter| bytemuck::cast_slice::<_, u8>(&p.verts).to_vec();
         for labels in [Labels::Big, Labels::All, Labels::Off] {
