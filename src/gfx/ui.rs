@@ -412,6 +412,16 @@ impl Painter {
         self.text(x, y, px, bold, color, text)
     }
 
+    /// Text with a dark edge: over very bright water a shadow is not enough. (From PC Aquarium.)
+    pub fn text_edged(&mut self, x: f32, y: f32, px: f32, bold: bool, color: Color, text: &str) -> f32 {
+        let d = (px / 12.5).round().max(1.0);
+        let edge = [0.0, 0.05, 0.08, 0.5 * color[3]];
+        for (dx, dy) in [(-d, -d), (0.0, -d), (d, -d), (-d, 0.0), (d, 0.0), (-d, d), (0.0, d), (d, d)] {
+            self.text(x + dx, y + dy, px, bold, edge, text);
+        }
+        self.text(x, y, px, bold, color, text)
+    }
+
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color) {
         let (hw, hh) = (w * 0.5, h * 0.5);
         // Kenar yumuşatması için bir piksel dışa taşır.

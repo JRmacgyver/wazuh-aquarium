@@ -2,6 +2,17 @@
 
 The text under a version becomes the text of its release on GitHub.
 
+## 1.0.1
+
+- Names and the lines under them are much easier to read in every background, above all in the kelp
+  forest and the sunken temple
+- "2 high alerts" and "1 critical alert" under a fish now stand out in bold
+- Labels at the edge of the screen are no longer cut off
+
+The dark edge around the names comes from PC Aquarium, by Ahmet Sahin.
+
+To update, unpack the download and run its install script again; your settings stay.
+
 ## 1.0.0
 
 First release.

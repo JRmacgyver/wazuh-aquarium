@@ -490,6 +490,7 @@ impl Core {
             cursor: self.cursor,
             hour,
             tod: self.tod_name(),
+            bright: self.place.bright(),
             demo: matches!(self.source, Source::Demo { .. }),
             wallpaper: self.wallpaper,
             keys: self.wallpaper_keys,

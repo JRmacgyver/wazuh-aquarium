@@ -1,6 +1,6 @@
 [package]
 name = "wazuh-aquarium"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Wazuh Aquarium: a live screensaver where every agent is a fish"
 readme = "README.md"

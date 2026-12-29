@@ -120,6 +120,8 @@ pub struct View<'a> {
     /// Olağan durumda pencerenin tamamıdır; birden çok ekrana yayılmış akvaryumda ana ekrandır.
     pub area: [f32; 4],
     pub scale: f32,
+    /// Bright water behind the names: they get a dark edge.
+    pub bright: bool,
     pub cursor: Option<(f32, f32)>,
     pub hour: f32,
     /// Günün saati elle seçildiyse adı ("Gece" gibi); otomatikse boş.
@@ -129,6 +131,9 @@ pub struct View<'a> {
     /// Duvar kâğıdı modunda denetim klavyede mi (tepsi simgesi gösterilemeyen Linux masaüstleri)?
     pub keys: bool,
 }
+
+/// How dark the plate behind a name is.
+pub const PLATE: f32 = 0.62;
 
 pub const WHITE: u32 = 0xF2FAFF;
 pub const DIM: u32 = 0xA9C9DC;
@@ -357,13 +362,16 @@ impl Hud {
         let clear = |x: f32, y: f32, tw: f32, placed: &[[f32; 4]]| placed.iter().all(|r| {
             x + tw + 6.0 < r[0] || x > r[0] + r[2] + 6.0 || y + line < r[1] || y > r[1] + r[3]
         });
+        let write = |p: &mut Painter, x: f32, y: f32, bold: bool, color: Color, text: &str| {
+            if v.bright { p.text_edged(x, y, px, bold, color, text) } else { p.text_shadow(x, y, px, bold, color, text) }
+        };
         if !filtered {
             if let Some((pos, r)) = v.world.jelly() {
                 if let Some((sp, _)) = v.cam.project(pos + Vec3::Y * r * 0.95, v.w, v.h) {
                     let tw = p.measure(px, true, "GPU");
                     let (x, y) = (sp.x - tw * 0.5, sp.y - line);
                     if clear(x, y, tw, &placed) {
-                        p.text_shadow(x, y, px, true, rgba(0xFFD4F5, 0.98), "GPU");
+                        write(p, x, y, true, rgba(0xFFD4F5, 0.98), "GPU");
                         placed.push([x, y, tw, line]);
                     }
                 }
@@ -380,24 +388,27 @@ impl Hud {
             let text = Self::title_of(f);
             let note = f.info.role.note();
             let bold = filtered || note.is_some();
-            let nw = note.as_ref().map(|n| p.measure(px, false, n)).unwrap_or(0.0);
+            let (note_color, note_bold) = crate::status::note_style(f.info.role.mood());
+            let nw = note.as_ref().map(|n| p.measure(px, note_bold, n)).unwrap_or(0.0);
             let name_w = p.measure(px, bold, text);
             let tw = name_w.max(nw);
             let tall = if note.is_some() { line } else { 0.0 };
-            let x = (sp.x - tw * 0.5).clamp(6.0, (v.w - tw - 6.0).max(6.0));
+            // Room for the dark plate behind the name, too.
+            let side = 13.0 * v.scale;
+            let x = (sp.x - tw * 0.5).clamp(side, (v.w - tw - side).max(side));
             // Önce balığın hemen altı; doluysa bir satır aşağısı; o da doluysa etiket yazılmaz.
             let Some(y) = [sp.y, sp.y + line, sp.y + line * 2.0].into_iter().find(|y| clear(x, *y, tw, &placed) && clear(x, *y + tall, tw, &placed)) else { continue };
             placed.push([x, y, tw, line + tall]);
             let alpha = if filtered { 0.98 } else { (1.2 - depth / 34.0).clamp(0.42, 0.92) * (f.age / 1.5).min(1.0) };
             let own = f.info.role != Role::Program;
-            let alpha = if own { alpha.max(0.8) } else { alpha };
+            let alpha = if own { alpha.max(0.92) } else { alpha };
             if own {
                 // Readable from across the room, whatever swims or grows behind it.
-                p.rect(x - 7.0 * v.scale, y - 2.0 * v.scale, tw + 14.0 * v.scale, line + tall + 4.0 * v.scale, 7.0 * v.scale, rgba(0x05121F, 0.42 * (f.age / 1.5).min(1.0)));
+                p.rect(x - 7.0 * v.scale, y - 2.0 * v.scale, tw + 14.0 * v.scale, line + tall + 4.0 * v.scale, 7.0 * v.scale, rgba(0x05121F, PLATE * (f.age / 1.5).min(1.0)));
             }
-            p.text_shadow(x + (tw - name_w) * 0.5, y, px, bold, rgba(0xEAF6FF, alpha), text);
+            write(p, x + (tw - name_w) * 0.5, y, bold, rgba(0xEAF6FF, alpha), text);
             if let Some(n) = note {
-                p.text_shadow(x + (tw - nw) * 0.5, y + line, px, false, rgba(crate::status::mood_color(f.info.role.mood()), alpha.max(0.85)), &n);
+                write(p, x + (tw - nw) * 0.5, y + line, note_bold, rgba(note_color, 0.98), &n);
             }
         }
     }
@@ -928,6 +939,26 @@ mod tests {
         }
     }
 
+    /// Names and the lines under them get a dark edge in bright water, but not in the dark deep sea.
+    #[test]
+    fn names_get_a_dark_edge_only_in_bright_water() {
+        use crate::scene::place::Place;
+        assert!(Place::Temple.bright() && Place::Kelp.bright() && Place::Reef.bright() && !Place::Deep.bright());
+        let mut p = Painter::new();
+        if !p.has_font() {
+            return;
+        }
+        let mut quads = |edged: bool| {
+            p.begin();
+            if edged { p.text_edged(50.0, 50.0, 12.5, true, rgba(WHITE, 1.0), "1 critical alert") } else { p.text_shadow(50.0, 50.0, 12.5, true, rgba(WHITE, 1.0), "1 critical alert") };
+            p.verts.len()
+        };
+        // A shadow draws the text twice; an edge draws it in eight directions and once on top.
+        let (shadow, edge) = (quads(false), quads(true));
+        assert!(shadow > 0);
+        assert_eq!(edge, shadow / 2 * 9);
+    }
+
     /// Kaydedilen görüntüde panel, bildirim, yardım satırı ve bilgi kartı yoktur; etiketler ise
     /// bunların hiçbiri açık değilken çizilenlerin aynısıdır.
     #[test]
@@ -944,7 +975,7 @@ mod tests {
         let cam = Camera::new(16.0 / 9.0, 3.0);
         let mut flags = FlagAtlas::new();
         fn view<'a>(world: &'a World, cam: &'a Camera) -> View<'a> {
-            View { world, cam, w: 1280.0, h: 720.0, area: [0.0, 0.0, 1280.0, 720.0], scale: 1.0, cursor: Some((640.0, 360.0)), hour: 13.0, tod: "", demo: true, wallpaper: false, keys: false }
+            View { world, cam, w: 1280.0, h: 720.0, area: [0.0, 0.0, 1280.0, 720.0], scale: 1.0, bright: true, cursor: Some((640.0, 360.0)), hour: 13.0, tod: "", demo: true, wallpaper: false, keys: false }
         }
         let bytes = |p: &Painter| bytemuck::cast_slice::<_, u8>(&p.verts).to_vec();
         for labels in [Labels::Big, Labels::All, Labels::Off] {

@@ -4,12 +4,14 @@ use crate::gfx::ui::{rgba, Color, Painter};
 use crate::hud::{card, Hud, View, ACCENT, DIM, GREEN, RED, WARM, WHITE};
 use crate::sys::wazuh::{plural, span, Board, Mood, Role};
 
-pub fn mood_color(m: Mood) -> u32 {
+/// The second line under a name stands in the water and not on the panel: lighter colours, and
+/// alerts in bold, so that it reads over green kelp and pale sand. (colour, bold)
+pub fn note_style(m: Mood) -> (u32, bool) {
     match m {
-        Mood::Normal => DIM,
-        Mood::Dim => 0xC3CCD2,
-        Mood::Amber => WARM,
-        Mood::Red => RED,
+        Mood::Normal => (0xD6ECF8, false),
+        Mood::Dim => (0xE6EDF1, false),
+        Mood::Amber => (0xFFC67A, true),
+        Mood::Red => (0xFF9C90, true),
     }
 }
 
@@ -148,6 +150,22 @@ mod tests {
         // Before the very first answer there is nothing to count, only the missing feed.
         let first = Board { sources: vec![("a".into(), None, false)], ..Default::default() };
         assert_eq!(lines(&first).len(), 1);
+    }
+
+    /// Contrast of the second line under a name against its plate over the palest sand and water.
+    #[test]
+    fn the_second_line_reads_over_the_brightest_ground() {
+        let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let light = |rgb: [f32; 3]| 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+        let parts = |c: u32| [16, 8, 0].map(|s| ((c >> s) & 255) as f32 / 255.0);
+        // A pale ground (0xC8E0D8) under the plate that `draw_labels` puts behind the text.
+        let (ground, plate, a) = (parts(0xC8E0D8), parts(0x05121F), crate::hud::PLATE);
+        let behind = light([0, 1, 2].map(|i| ground[i] * (1.0 - a) + plate[i] * a));
+        for m in [Mood::Normal, Mood::Dim, Mood::Amber, Mood::Red] {
+            let c = (light(parts(note_style(m).0)) + 0.05) / (behind + 0.05);
+            assert!(c >= 3.0, "{m:?}: contrast {c:.1}");
+        }
+        assert!(note_style(Mood::Red).1 && note_style(Mood::Amber).1);
     }
 
     #[test]

@@ -90,6 +90,11 @@ impl Place {
         [hex(a), hex(b)]
     }
 
+    /// Water so bright that the names of the fish need a dark edge to stay readable.
+    pub fn bright(self) -> bool {
+        self != Place::Deep
+    }
+
     /// Glowing jellyfish drifting in the background.
     pub fn drifters(self) -> usize {
         if self == Place::Deep { 3 } else { 0 }
