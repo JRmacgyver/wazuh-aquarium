@@ -248,9 +248,9 @@ if "stills" in WANT:
     shot(OUT / "sunset.jpg", full, ["--hour", "18.9", "--labels", "off", "--no-panel"], warm=70)
     shot(OUT / "night.jpg", full, ["--hour", "23.5", "--labels", "off", "--no-panel"], warm=88)
     shot(OUT / "morning.jpg", full, ["--hour", "7.1", "--labels", "off", "--no-panel"], warm=34)
-    # After 97 simulated seconds the browser whale is in the clear, so the card is its own, and it
+    # After 119.5 simulated seconds the browser whale is in the clear, so the card is its own, and it
     # opens beside the panel instead of over it.
-    shot(OUT / "card.jpg", full, ["--hour", "11", "--labels", "off", "--hover", "chrome", "--ui-scale", "1.5"], warm=97)
+    shot(OUT / "card.jpg", full, ["--hour", "11", "--labels", "off", "--hover", "chrome", "--ui-scale", "1.5"], warm=119.5)
     shot(OUT / "two-screens.jpg", (3840, 1084), ["--hour", "11", "--labels", "big", "--hud-area", "0,0,1920,1080"], warm=70)
     subprocess.run([EXE, "--icon", str(OUT / "icon.png"), "--size", "256x256"], check=True)
 
@@ -298,7 +298,7 @@ if "social" in WANT:
     # cut down to the browser whale and its info card. The pointer and the title are added here.
     W, H, ZOOM = 1280, 640, 1.5
     tmp = OUT / "_social.png"
-    args = ["--shot", str(tmp), "--size", f"{int(W * ZOOM * 2)}x{int(H * ZOOM * 2)}", "--warm", "64", "--hour", "10.5", "--labels", "off", "--no-panel", "--hover", "chrome", "--ui-scale", "2.7", "--list"]
+    args = ["--shot", str(tmp), "--size", f"{int(W * ZOOM * 2)}x{int(H * ZOOM * 2)}", "--warm", "84", "--hour", "10.5", "--labels", "off", "--no-panel", "--hover", "chrome", "--ui-scale", "2.7", "--list"]
     said = subprocess.run([EXE] + args + BASE, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stderr
     # `--list` ends each fish's line with where it is on screen: that is where the pointer rests.
     at = re.search(r"(?m)^chrome\s.*?(\d+),(\d+)\s*$", said)
@@ -343,7 +343,7 @@ if "hero" in WANT or video:
 
 if "hover" in WANT or video:
     # The whale swims by on the left here, so its card opens beside the panel.
-    keep = scene("hover", 9, ["--labels", "off", "--hour", "10.5", "--hover", "chrome", "--ui-scale", "1.15"], (896, 504), "Hover a fish or a flag to see who it is and where it connects", video, warm=95.6)
+    keep = scene("hover", 9, ["--labels", "off", "--hour", "10.5", "--hover", "chrome", "--ui-scale", "1.15"], (896, 504), "Hover a fish or a flag to see who it is and where it connects", video, warm=116.5)
     if "hover" in WANT:
         save_webp(OUT / "hover.webp", keep, 15, 58)
 
@@ -398,9 +398,9 @@ if "clip" in WANT:
     # The program's own notices stay above the bottom strip, which belongs to the captions.
     look = ["--labels", "big", "--hour", "10.5", "--ui-scale", str(2 * SS), "--hud-area", f"0,0,{big[0]},{int(950 * SS)}"]
     # Two takes of one continuous swim: warming up takes 30 steps a second, so the second take starts on
-    # the step the first one ends on. From second 97 on the browser whale is near, in profile and alone
+    # the step the first one ends on. From second 115 on the browser whale is near, in profile and alone
     # under the pointer, and its card opens clear of the panel.
-    takes = [("swim", 3.0, 93.5, []), ("hover", 9.8, 96.5, ["--hover", "chrome"])]
+    takes = [("swim", 3.0, 112.0, []), ("hover", 9.8, 115.0, ["--hover", "chrome"])]
     captions = [(0.0, "Every program running on your PC is a fish"), (4.4, "Size is memory, speed is CPU"), (8.2, "Every bubble is a network connection")]
 
     def strip(text):

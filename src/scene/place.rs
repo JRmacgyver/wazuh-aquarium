@@ -66,13 +66,13 @@ impl Place {
 
     /// Water so bright that the names of the fish need a dark edge to stay readable.
     pub fn bright(self) -> bool {
-        matches!(self, Place::Kelp | Place::Temple)
+        matches!(self, Place::Reef | Place::Kelp | Place::Temple)
     }
 
     pub fn water(self) -> Water {
-        let w = |top, mid, deep, absorb: [f32; 3], sun, shaft, caustic| Water { top, mid, deep, absorb: Vec3::from_array(absorb), sun, shaft, caustic, caustic_fade: if self == Place::Reef { 0.0 } else { 0.85 } };
+        let w = |top, mid, deep, absorb: [f32; 3], sun, shaft, caustic| Water { top, mid, deep, absorb: Vec3::from_array(absorb), sun, shaft, caustic, caustic_fade: 0.85 };
         match self {
-            Place::Reef => w((0x58c9d8, 0x1b4c86), (0x127fa3, 0x0b2f66), (0x04304f, 0x03112b), [0.105, 0.043, 0.031], 1.0, 1.0, 1.0),
+            Place::Reef => w((0x62cfe0, 0x1b4c86), (0x1586b0, 0x0b2f66), (0x04345a, 0x03112b), [0.066, 0.034, 0.026], 1.1, 1.0, 1.0),
             Place::Kelp => w((0xd2e27c, 0x1f5a62), (0x4c9650, 0x0c3b48), (0x0c3d24, 0x03191f), [0.062, 0.032, 0.062], 1.1, 1.7, 0.9),
             Place::Wreck => w((0x7cc4b4, 0x1a4a66), (0x24707a, 0x0a2c4a), (0x062c38, 0x031425), [0.078, 0.040, 0.038], 0.9, 1.5, 0.75),
             Place::Temple => w((0x8cecea, 0x2060a0), (0x22a4c2, 0x0d3a7a), (0x074d78, 0x041638), [0.060, 0.027, 0.020], 1.1, 1.2, 1.0),

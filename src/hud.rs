@@ -918,11 +918,11 @@ mod tests {
         }
     }
 
-    /// Parlak suda adların çevresine koyu bir kenar çizilir; resifte yazılar olduğu gibi kalır.
+    /// Parlak suda adların çevresine koyu bir kenar çizilir; karanlık derin denizde gerekmez.
     #[test]
     fn names_get_a_dark_edge_only_in_bright_water() {
         use crate::scene::place::Place;
-        assert!(Place::Temple.bright() && Place::Kelp.bright() && !Place::default().bright());
+        assert!(Place::Temple.bright() && Place::Kelp.bright() && Place::default().bright() && !Place::Deep.bright());
         let mut p = Painter::new();
         if !p.has_font() {
             return;
@@ -939,10 +939,10 @@ mod tests {
             hud.draw_clean(&mut p, &View { world: &world, cam: &cam, w: 1280.0, h: 720.0, area: [0.0, 0.0, 1280.0, 720.0], scale: 1.0, cursor: None, bright, hour: 13.0, tod: "", demo: true, wallpaper: false, keys: false });
             p.verts.len()
         };
-        let (reef, temple) = (letters(false), letters(true));
+        let (deep, reef) = (letters(false), letters(true));
         // Gölgeli yazı iki kez çizilir; koyu kenarlı yazı, sekiz yönde kenar ve yazının kendisidir.
-        assert!(reef > 0);
-        assert_eq!(temple, reef / 2 * 9);
+        assert!(deep > 0);
+        assert_eq!(reef, deep / 2 * 9);
     }
 
     /// Kaydedilen görüntüde panel, bildirim, yardım satırı ve bilgi kartı yoktur; etiketler ise

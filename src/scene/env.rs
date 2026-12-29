@@ -570,6 +570,22 @@ fn table_coral(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, x: f32, z: f32, r: f3
     obstacles.push(Obstacle { pos: Vec3::new(x, ground + 0.8 * r, z), r: 1.35 * r });
 }
 
+/// Small corals growing on the last rock (its corners start at `from`).
+fn overgrow(mb: &mut Mb, from: usize, count: u32, palette: &[(u32, u32)], seed: u64) {
+    let mut rng = Rng::new(seed);
+    let spots: Vec<(Vec3, Vec3)> = mb.verts[from..].iter().map(|v| (Vec3::from_array(v.pos), Vec3::from_array(v.nrm))).filter(|(_, n)| n.y > 0.35 && n.z > -0.25).collect();
+    if spots.is_empty() {
+        return;
+    }
+    for _ in 0..count {
+        let (p, n) = spots[rng.below(spots.len())];
+        let (base, tip) = palette[rng.below(palette.len())];
+        let size = rng.range(0.32, 0.62);
+        let d = (n + rng.in_sphere() * 0.5 + Vec3::Y * 0.5).normalize();
+        branch(mb, &mut rng, p - n * 0.05, d, 0.7 * size, 0.12 * size, 3, hex(base), hex(tip), None, 0.0, 0.0);
+    }
+}
+
 type Stone = (f32, f32, f32, [f32; 3]);
 
 fn stones(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, list: &[Stone], seed: u32) {
@@ -639,6 +655,9 @@ pub fn build(seed: u64, place: Place) -> Scenery {
     Scenery { verts: mb.verts, idx: mb.idx, floor_indices, obstacles, anemone, vents }
 }
 
+/// Corals: (base, tip).
+const CORAL_COLOURS: [(u32, u32); 6] = [(0xd8341c, 0xff8a5a), (0xc92a80, 0xff7cc4), (0xe08a10, 0xffcf40), (0x6f35d0, 0xb488ff), (0x128a80, 0x4ff0d0), (0xc8b820, 0xf4ec60)];
+
 fn reef(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, seed: u64) -> (Vec3, Vec<Vec3>) {
     let mut rng = Rng::new(seed);
     // --- Kayalar -----------------------------------------------------------
@@ -658,7 +677,9 @@ fn reef(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, seed: u64) -> (Vec3, Vec<Vec
         (23.0, -20.0, 4.5, [1.2, 1.2, 1.0]),
     ];
     for (i, (x, z, r, s)) in rocks.iter().enumerate() {
+        let from = mb.verts.len();
         rock(mb, obstacles, *x, *z, *r, Vec3::from_array(*s), 100 + i as u32 * 17, 4, 0.25);
+        overgrow(mb, from, (*r * 3.0) as u32, &CORAL_COLOURS, seed * 17 + i as u64);
     }
     // Çakıllar.
     for i in 0..90 {
@@ -694,11 +715,11 @@ fn reef(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, seed: u64) -> (Vec3, Vec<Vec
 
     // --- Mercanlar ve süngerler -------------------------------------------
     let corals: [(f32, f32, u32, u32, f32); 5] = [
-        (-6.9, -4.3, 0xe2553d, 0xffd9c2, 0.85),
-        (5.6, -8.2, 0xd9479b, 0xffd4ef, 0.7),
-        (11.0, -4.4, 0xf0a030, 0xfff0c0, 0.75),
-        (-11.5, -3.6, 0x8a5bd6, 0xe6d6ff, 0.65),
-        (-1.2, -11.5, 0xe8743a, 0xffe2c8, 0.8),
+        (-6.9, -4.3, 0xd8341c, 0xff9068, 0.85),
+        (5.6, -8.2, 0xc92a80, 0xff8ccb, 0.7),
+        (11.0, -4.4, 0xe08a10, 0xffd658, 0.75),
+        (-11.5, -3.6, 0x6f35d0, 0xbc94ff, 0.65),
+        (-1.2, -11.5, 0xe05a1c, 0xffae70, 0.8),
     ];
     for (i, (x, z, base, tip, size)) in corals.iter().enumerate() {
         let mut r = Rng::new(seed * 131 + i as u64);
@@ -729,11 +750,22 @@ fn reef(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, seed: u64) -> (Vec3, Vec<Vec
     starfish(mb, 1.2, -1.6, 0.32, 0.3, hex(0xd8482a));
     starfish(mb, -5.8, -2.6, 0.26, 1.1, hex(0xe08a2a));
     starfish(mb, 8.1, -2.3, 0.28, 2.0, hex(0xb83a6a));
+
+    // --- Ridges in the haze, table corals and small corals between the rocks
+    horizon(mb, 4000);
+    table_coral(mb, obstacles, -7.6, -1.9, 1.15, hex(0xc98a4a), 3);
+    table_coral(mb, obstacles, 8.4, -6.9, 1.0, hex(0x4fa58c), 8);
+    table_coral(mb, obstacles, 0.6, -9.0, 0.85, hex(0xb46aa8), 13);
+    for (i, (x, z)) in [(-3.0f32, -6.4f32), (2.4, -5.9), (12.6, -1.9), (-13.4, -1.2), (6.0, -11.6), (-6.4, -11.4)].iter().enumerate() {
+        let (base, tip) = CORAL_COLOURS[(i * 2 + 4) % CORAL_COLOURS.len()];
+        let ground = Vec3::new(*x, floor_height(*x, *z) - 0.1, *z);
+        for _ in 0..3 {
+            let d = Vec3::new(rng.sym() * 0.6, 1.0, rng.sym() * 0.6).normalize();
+            branch(mb, &mut rng, ground, d, 0.6, 0.1, 4, hex(base), hex(tip), None, 0.0, 0.0);
+        }
+    }
     (anemone_pos, vec![vent(-6.2, -7.0), vent(8.6, -9.5), vent(1.0, -13.0)])
 }
-
-/// Corals of the new backgrounds: (base, tip).
-const CORAL_COLOURS: [(u32, u32); 6] = [(0xd8341c, 0xff8a5a), (0xc92a80, 0xff7cc4), (0xe08a10, 0xffcf40), (0x6f35d0, 0xb488ff), (0x128a80, 0x4ff0d0), (0xc8b820, 0xf4ec60)];
 
 fn kelp_forest(mb: &mut Mb, obstacles: &mut Vec<Obstacle>, seed: u64) -> (Vec3, Vec<Vec3>) {
     let mut rng = Rng::new(seed + 1);
