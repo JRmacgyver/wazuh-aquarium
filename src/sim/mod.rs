@@ -3,7 +3,7 @@
 //! RAM balığın boyunu, işlemci kullanımı yüzme hızını belirler. Balıklar hedeften hedefe
 //! gezer, birbirlerinden ve kayalardan sakınır, köpekbalığından kaçar, yeme koşar.
 
-use crate::fish::species::{species, Species, SpeciesId, SwimMode, ALL_SPECIES};
+use crate::fish::species::{species, Species, SpeciesId, SwimMode, ALL_SPECIES, HAS_TURTLE};
 use crate::gfx::fishdraw::FishInstance;
 use crate::gfx::renderer::BubbleInstance;
 use crate::scene::env::{floor_height, Obstacle};
@@ -133,6 +133,10 @@ pub const WHALE_BACK_MB: f32 = 1600.0;
 const OTHERS: [SpeciesId; 7] = [SpeciesId::Bream, SpeciesId::BlueTang, SpeciesId::YellowTang, SpeciesId::Idol, SpeciesId::Bream, SpeciesId::Clown, SpeciesId::Bonito];
 
 pub fn species_for(cat: Category, key: &str, mem_mb: f32) -> SpeciesId {
+    // KDE Plasma carries the whole desktop on its back.
+    if HAS_TURTLE && crate::sys::procs::stem(key) == "plasmashell" {
+        return SpeciesId::Turtle;
+    }
     let h = hash_str(key);
     let ordinary = matches!(cat, Category::Dev | Category::Chat | Category::Media | Category::Office | Category::Other);
     if mem_mb >= WHALE_MB && ordinary {
@@ -1093,6 +1097,16 @@ mod tests {
         assert_eq!(species_for(Category::Dev, "code.exe", 500.0), SpeciesId::Bonito);
         assert_eq!(species_for(Category::Security, "MsMpEng.exe", 3000.0), SpeciesId::Shark);
         assert_eq!(species_for(Category::Core, "Memory Compression", 3000.0), SpeciesId::Grouper);
+        // KDE Plasma is the turtle, whatever its memory; the rest of the desktop is not.
+        assert_eq!(crate::sys::procs::categorize("plasmashell"), Category::Core);
+        // Only where its model is built: on Linux.
+        let plasma = if cfg!(target_os = "linux") { SpeciesId::Turtle } else { SpeciesId::Grouper };
+        assert_eq!(species_for(Category::Core, "plasmashell", 300.0), plasma);
+        assert_eq!(species_now(plasma, Category::Core, "plasmashell", 3000.0), plasma);
+        let here = crate::fish::species::species_here();
+        assert_eq!(here.contains(&SpeciesId::Turtle), plasma == SpeciesId::Turtle);
+        assert!(ALL_SPECIES.iter().all(|id| *id == SpeciesId::Turtle || here.contains(id)));
+        assert_eq!(species_for(Category::Core, "ksmserver", 30.0), SpeciesId::Grouper);
     }
 
     #[test]

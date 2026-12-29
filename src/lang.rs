@@ -302,6 +302,7 @@ texts! {
     FishShark: "Blacktip reef shark", "Köpekbalığı", "Schwarzspitzen-Riffhai", "Requin à pointes noires", "Tiburón de puntas negras", "Squalo pinna nera", "Tubarão-de-pontas-negras", "Рифовая акула";
     FishWhale: "Humpback whale", "Kambur balina", "Buckelwal", "Baleine à bosse", "Ballena jorobada", "Megattera", "Baleia-jubarte", "Горбатый кит";
     FishManta: "Manta ray", "Manta vatozu", "Mantarochen", "Raie manta", "Mantarraya", "Manta", "Raia-manta", "Манта";
+    FishTurtle: "Sea turtle", "Deniz kaplumbağası", "Meeresschildkröte", "Tortue de mer", "Tortuga marina", "Tartaruga marina", "Tartaruga-marinha", "Морская черепаха";
 
     // --- Windows'un kendi programlarının okunaklı adları
     ProgDefenderNetwork: "Defender network inspection", "Defender ağ denetimi", "Defender-Netzwerkinspektion", "Inspection réseau de Defender", "Inspección de red de Defender", "Ispezione di rete di Defender", "Inspeção de rede do Defender", "Проверка сети Defender";

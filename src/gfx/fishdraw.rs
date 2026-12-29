@@ -49,6 +49,9 @@ struct SpeciesUniform {
 }
 
 struct SpeciesGpu {
+    /// Türün örnek listelerindeki sırası. Bu sistemde görünmeyen türler yüklenmediği için
+    /// buradaki sırayla aynı olmayabilir.
+    list: usize,
     vb: wgpu::Buffer,
     ib: wgpu::Buffer,
     index_count: u32,
@@ -145,16 +148,16 @@ impl FishDraw {
                         wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&samp) },
                     ],
                 });
-                SpeciesGpu { vb, ib, index_count: a.mesh.idx.len() as u32, bind_group, inst: DynBuffer::new(device, "fish instances", 80 * 64), count: 0 }
+                SpeciesGpu { list: sp.id.index(), vb, ib, index_count: a.mesh.idx.len() as u32, bind_group, inst: DynBuffer::new(device, "fish instances", 80 * 64), count: 0 }
             })
             .collect();
         FishDraw { species, pipeline, shadow_pipeline }
     }
 
-    /// `lists[i]`: i. türün bu karede çizilecek örnekleri.
+    /// `lists[i]`: `ALL_SPECIES` içindeki i. türün bu karede çizilecek örnekleri.
     pub fn upload(&mut self, gpu: &Gpu, lists: &[Vec<FishInstance>]) {
-        for (i, sp) in self.species.iter_mut().enumerate() {
-            let list: &[FishInstance] = lists.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
+        for sp in &mut self.species {
+            let list: &[FishInstance] = lists.get(sp.list).map(|v| v.as_slice()).unwrap_or(&[]);
             sp.count = list.len() as u32;
             sp.inst.write(&gpu.device, &gpu.queue, bytemuck::cast_slice(list));
         }

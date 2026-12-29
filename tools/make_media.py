@@ -279,9 +279,9 @@ if "stills" in WANT:
     names = [
         ("Sardine school", "svchost & small helpers"), ("Sea bream", "office & file tools"), ("Clownfish", "chat & mail"), ("Blue tang", "music, video, games"),
         ("Yellow tang", "music, video, games"), ("Moorish idol", "music, video, games"), ("Bonito", "developer tools"), ("Grouper", "Windows core"),
-        ("Shark", "antivirus & security"), ("Humpback whale", "browsers & anything over 2 GB"), ("Manta ray", "graphics & GPU"),
+        ("Shark", "antivirus & security"), ("Humpback whale", "browsers & anything over 2 GB"), ("Manta ray", "graphics & GPU"), ("Sea turtle", "KDE Plasma desktop"),
     ]
-    spots = [(270, 300), (690, 320), (1215, 330), (1650, 320), (265, 668), (700, 712), (1195, 622), (1610, 648), (300, 950), (735, 992), (1215, 992)]
+    spots = [(270, 300), (690, 320), (1215, 330), (1650, 320), (265, 668), (700, 712), (1195, 622), (1610, 648), (300, 950), (735, 992), (1215, 992), (1700, 992)]
     big, small = font(30), font(23, "segoeui.ttf")
     for (title, what), (x, y) in zip(names, spots):
         w = max(d.textlength(title, font=big), d.textlength(what, font=small)) + 36

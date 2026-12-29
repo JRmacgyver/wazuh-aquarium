@@ -3,9 +3,10 @@
 pub mod meshgen;
 pub mod species;
 pub mod texgen;
+pub mod turtle;
 
 use meshgen::FishMesh;
-use species::{Species, ALL_SPECIES};
+use species::{species_here, Species, SpeciesId, ALL_SPECIES};
 use texgen::FishTextures;
 
 pub struct SpeciesAssets {
@@ -16,10 +17,21 @@ pub struct SpeciesAssets {
     pub detail_mips: Vec<Vec<u8>>,
 }
 
-/// Bütün türlerin ağlarını ve dokularını üretir; türler ayrı iş parçacıklarında boyanır.
+/// Bütün türlerin ağlarını ve dokularını üretir (tür tablosu için).
 pub fn build_assets() -> Vec<SpeciesAssets> {
+    build(&ALL_SPECIES)
+}
+
+/// Yalnızca bu sistemde karşılaşılabilecek türlerinkini üretir: hiç görünmeyecek bir tür boşuna
+/// yaklaşık 16 MB yer tutardı.
+pub fn build_assets_here() -> Vec<SpeciesAssets> {
+    build(&species_here())
+}
+
+/// Türler ayrı iş parçacıklarında boyanır.
+fn build(ids: &[SpeciesId]) -> Vec<SpeciesAssets> {
     std::thread::scope(|scope| {
-        let handles: Vec<_> = ALL_SPECIES
+        let handles: Vec<_> = ids
             .iter()
             .map(|id| {
                 let id = *id;

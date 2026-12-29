@@ -18,9 +18,10 @@ pub enum SpeciesId {
     Shark,
     Whale,
     Manta,
+    Turtle,
 }
 
-pub const ALL_SPECIES: [SpeciesId; 11] = [
+pub const ALL_SPECIES: [SpeciesId; 12] = [
     SpeciesId::Sardine,
     SpeciesId::Bream,
     SpeciesId::Clown,
@@ -32,7 +33,16 @@ pub const ALL_SPECIES: [SpeciesId; 11] = [
     SpeciesId::Shark,
     SpeciesId::Whale,
     SpeciesId::Manta,
+    SpeciesId::Turtle,
 ];
+
+/// Deniz kaplumbağası KDE Plasma'dır ve Plasma yalnızca Linux'ta çalışır.
+pub const HAS_TURTLE: bool = cfg!(target_os = "linux");
+
+/// Bu sistemde karşılaşılabilecek türler.
+pub fn species_here() -> Vec<SpeciesId> {
+    ALL_SPECIES.into_iter().filter(|id| HAS_TURTLE || *id != SpeciesId::Turtle).collect()
+}
 
 impl SpeciesId {
     pub fn index(self) -> usize {
@@ -54,6 +64,7 @@ impl SpeciesId {
             SpeciesId::Shark => Msg::FishShark,
             SpeciesId::Whale => Msg::FishWhale,
             SpeciesId::Manta => Msg::FishManta,
+            SpeciesId::Turtle => Msg::FishTurtle,
         }
     }
 }
@@ -286,6 +297,7 @@ pub fn species(id: SpeciesId) -> Species {
         SpeciesId::Shark => shark(),
         SpeciesId::Whale => whale(),
         SpeciesId::Manta => manta(),
+        SpeciesId::Turtle => turtle(),
     }
 }
 
@@ -607,6 +619,26 @@ fn manta() -> Species {
         swim: SwimSpec { mode: SwimMode::Ray, wavelength: 2.4, tail_amp: 0.3, env: [0.0, 0.0, 1.0], pivot: 0.4, stride: 0.9, fin_ripple: 0.0, caudal_lag: 0.0, pect_amp: 0.0 },
         mat: MaterialSpec { silver: 0.03, rough: 0.5, irid: 0.0, scale_bump: 0.0, fin_translucency: 0.0, iris: [0.25, 0.22, 0.2], pupil: 0.6 },
         beh: BehaviorSpec { base_len: 2.4, min_scale: 0.6, max_scale: 2.2, speed_idle: 0.2, speed_max: 0.8, turn_rate: 1.2, y_range: (0.3, 0.85), z_range: (-12.0, -1.0), timid: 0.0, predator: false, schooling: 0.0 },
+        scales: ScaleSpec { count: 0.0, start_u: 0.3 },
+        gill_u: 0.0,
+        tex_size: 1024,
+    }
+}
+
+/// Its shape is built in `turtle.rs`: the body and fins below stay empty.
+fn turtle() -> Species {
+    let flat = || cv(&[(0.0, 0.0), (0.5, 0.1), (1.0, 0.0)]);
+    Species {
+        id: SpeciesId::Turtle,
+        body: BodySpec { dorsal: flat(), ventral: flat(), width: flat(), pinch: 0.0, stations: 8, ring: 8 },
+        median: vec![],
+        caudal: None,
+        paired: vec![],
+        eye: EyeSpec { u: 0.1, y: 0.0, r: 0.0125 },
+        // Only the flippers move; the shell is stiff.
+        swim: SwimSpec { mode: SwimMode::DorsoVentral, wavelength: 2.5, tail_amp: 0.0, env: [0.0, 0.0, 1.0], pivot: 0.4, stride: 0.75, fin_ripple: 0.0, caudal_lag: 0.8, pect_amp: 0.55 },
+        mat: MaterialSpec { silver: 0.6, rough: 0.45, irid: 0.0, scale_bump: 0.6, fin_translucency: 0.0, iris: [0.12, 0.08, 0.04], pupil: 0.55 },
+        beh: BehaviorSpec { base_len: 1.9, min_scale: 0.8, max_scale: 1.6, speed_idle: 0.2, speed_max: 0.5, turn_rate: 1.5, y_range: (0.35, 0.8), z_range: (-3.5, 2.5), timid: 0.0, predator: false, schooling: 0.0 },
         scales: ScaleSpec { count: 0.0, start_u: 0.3 },
         gill_u: 0.0,
         tex_size: 1024,

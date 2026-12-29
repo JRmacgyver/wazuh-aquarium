@@ -154,6 +154,7 @@ fn belly(id: SpeciesId) -> f32 {
         SpeciesId::Shark => 0.14,
         SpeciesId::Whale => 0.14,
         SpeciesId::Manta => 0.08,
+        SpeciesId::Turtle => 0.14,
     }
 }
 

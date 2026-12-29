@@ -23,6 +23,7 @@ kâğıdı** olarak çalışır (Windows, macOS ve Linux).
 | Ofis ve dosya araçları | Çipura |
 | Windows'un çekirdek süreçleri (Gezgin, kayıt defteri…) | Orfoz |
 | Ekran kartı ve çizim programları | Vatoz |
+| KDE Plasma masaüstü | Deniz kaplumbağası |
 
 Aynı programın bütün süreçleri tek balıkta toplanır (Chrome'un onlarca süreci tek balinadır;
 macOS'ta `.app` paketlerinin yardımcı süreçleri ana uygulamanın altında birleşir).

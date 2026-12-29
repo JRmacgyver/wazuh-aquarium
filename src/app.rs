@@ -165,7 +165,7 @@ pub struct Core {
 impl Core {
     pub fn new(gpu: Gpu, out_format: wgpu::TextureFormat, w: u32, h: u32, opts: &Options) -> Core {
         sys::memory_mark("başlangıç", "start");
-        let assets = crate::fish::build_assets();
+        let assets = crate::fish::build_assets_here();
         sys::memory_mark("balık modelleri ve dokuları üretildi", "fish models and textures generated");
         let scenery = scene::env::build(7, opts.place);
         let flags = FlagAtlas::new();

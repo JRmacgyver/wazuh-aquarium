@@ -48,7 +48,7 @@ installer, no runtime, no account, no telemetry.
   humpback on the spot, and turns back once it slims down.
 
 <p align="center">
-  <img src="media/species.jpg" width="100%" alt="The eleven species and the kinds of programs they stand for">
+  <img src="media/species.jpg" width="100%" alt="The twelve species and the kinds of programs they stand for">
 </p>
 
 <details>
@@ -67,6 +67,7 @@ installer, no runtime, no account, no telemetry.
 | Office and file tools (Word, Excel, OneDrive, Notepad…) | Sea bream |
 | Windows core processes (Explorer, Registry, System…) | Grouper |
 | Graphics and GPU software (Blender, Photoshop, the desktop compositor…) | Manta ray |
+| The KDE Plasma desktop | Sea turtle |
 
 All processes of one program become a single fish: Chrome's dozens of processes are one whale
 (on macOS, `.app` helpers are grouped under their app bundle).
