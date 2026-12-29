@@ -14,6 +14,10 @@ use glam::{Vec2, Vec3};
 use std::collections::HashMap;
 
 pub const MAX_BUBBLES: usize = 420;
+/// So many vents let air out at a time.
+const STREAMS: usize = 2;
+/// The streams pause above this many bubbles: network connections come first.
+const STREAM_LIMIT: usize = 280;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
@@ -108,7 +112,8 @@ pub struct World {
     view: Camera,
     school_goal: Vec3,
     school_timer: f32,
-    vent_timer: f32,
+    /// Thin streams of air: (which vent, seconds left, time to its next bubble).
+    streams: [(usize, f32, f32); STREAMS],
     /// Where air escapes from the ground.
     vents: Vec<Vec3>,
     first_snapshot: bool,
@@ -224,7 +229,7 @@ impl World {
             view: Camera::new(aspect, 0.0),
             school_goal: Vec3::new(0.0, 2.0, -3.0),
             school_timer: 0.0,
-            vent_timer: 1.0,
+            streams: std::array::from_fn(|i| (i, 5.0 + 4.0 * i as f32, 0.2)),
             vents: Vec::new(),
             first_snapshot: true,
             cpu_smooth: 10.0,
@@ -835,13 +840,35 @@ impl World {
         });
 
         // Kumdan sızan hava kabarcıkları.
-        self.vent_timer -= dt;
-        if self.vent_timer <= 0.0 && !self.vents.is_empty() {
-            self.vent_timer = self.rng.range(0.12, 0.6);
-            let v = self.vents[self.rng.below(self.vents.len())];
-            let p = Vec3::new(v.x + self.rng.sym() * 0.15, v.y, v.z + self.rng.sym() * 0.15);
-            let r = self.rng.range(0.02, 0.06);
-            self.plain_bubble(p, r);
+        // Tiny bubbles in a line, at most a little over half as wide as the smallest one of a network
+        // connection. After a while a stream dries up and another vent begins.
+        for i in 0..STREAMS {
+            if self.vents.is_empty() {
+                break;
+            }
+            let (mut vent, mut left, mut next) = self.streams[i];
+            left -= dt;
+            next -= dt;
+            if left <= 0.0 {
+                // İki akış aynı delikten çıkmasın: tek ama kalın bir akış olurdu.
+                let taken = self.streams[(i + 1) % STREAMS].0;
+                vent = self.rng.below(self.vents.len());
+                if vent == taken {
+                    vent = (vent + 1) % self.vents.len();
+                }
+                left = self.rng.range(7.0, 15.0);
+                next = self.rng.range(0.5, 2.5);
+            }
+            if next <= 0.0 {
+                next = self.rng.range(0.22, 0.45);
+                let v = self.vents[vent % self.vents.len()];
+                let p = Vec3::new(v.x + self.rng.sym() * 0.05, v.y, v.z + self.rng.sym() * 0.05);
+                let r = self.rng.range(0.045, 0.085);
+                if self.bubbles.len() < STREAM_LIMIT {
+                    self.plain_bubble(p, r);
+                }
+            }
+            self.streams[i] = (vent, left, next);
         }
 
         // --- Baloncuklar ve yem -------------------------------------------------------
@@ -1127,6 +1154,31 @@ mod tests {
             fast += world.fish.iter().find(|f| f.info.key == "caliskan").unwrap().speed;
         }
         assert!(fast > slow * 2.0, "ortalama hız: boşta {:.2}, yüklü {:.2}", slow / 900.0, fast / 900.0);
+    }
+
+    #[test]
+    fn streams_of_air_stay_thin_and_leave_room_for_connections() {
+        let scenery = crate::scene::env::build(7, Place::Reef);
+        let mut world = World::new(5, 16.0 / 9.0, Vec::new(), scenery.anemone);
+        world.set_scenery(Vec::new(), scenery.anemone, scenery.vents);
+        let mut most = 0;
+        for _ in 0..(90 * 30) {
+            world.update(1.0 / 30.0, &mut |_| 0);
+            most = most.max(world.bubbles.len());
+            assert_ne!(world.streams[0].0, world.streams[1].0, "both streams rise from one vent");
+        }
+        assert!(most > 40 && most < 120, "{most} bubbles");
+        // The smallest bubble of a connection has a radius of 0.17 * 0.9.
+        assert!(world.bubbles.iter().all(|b| b.r < 0.153 * 0.6));
+        // In a full tank they pause.
+        for _ in 0..STREAM_LIMIT {
+            world.plain_bubble(Vec3::new(0.0, crate::scene::FLOOR_Y + 1.0, 0.0), 0.02);
+        }
+        let before = world.bubbles.len();
+        for _ in 0..90 {
+            world.update(1.0 / 30.0, &mut |_| 0);
+        }
+        assert!(world.bubbles.len() <= before);
     }
 
     #[test]
